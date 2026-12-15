@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       env:
-        description: "Environment (qualidade ou producao)"
+        description: "Environment (quality ou production)"
         required: true
         type: choice
         options:
@@ -18,15 +18,6 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
     steps:
-      - name: Debug
-        env:
-          CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
-          CPANEL_USER: ${{ secrets.CPANEL_USER }}
-          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
-          DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH || secrets.CPANEL_DEPLOY_PATH }}
-        run: |
-          echo "host_len=${#CPANEL_HOST} user_len=${#CPANEL_USER} token_len=${#CPANEL_API_TOKEN} path=${DEPLOY_PATH:+set}"
-
       - name: Testar TCP a partir do servidor
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
@@ -34,34 +25,17 @@ jobs:
           CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
           DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH || secrets.CPANEL_DEPLOY_PATH }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
 
-          API="https://${CPANEL_HOST}:2083"
+          API="https://${CPANEL_HOST}:2083/execute"
+          API2="https://${CPANEL_HOST}:2083/json-api/cpanel"
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
-          DOCROOT="/home/${CPANEL_USER}/public_html"
+          HOME_DIR="/home/${CPANEL_USER}"
+          PREV="parqi-diag-62a7441f5a91ac0189ea61a467068b6e.php"
 
           KEY="$(openssl rand -hex 16)"
           FILE="parqi-diag-${KEY}.php"
           TMP="/tmp/${FILE}"
-
-          # O ficheiro so responde a quem souber a chave e e apagado no fim.
-          cleanup() {
-            echo "== cleanup =="
-            for dir in "${DOCROOT}" "${DEPLOY_PATH:-}"; do
-              [ -n "${dir}" ] || continue
-              curl -sS -X POST -H "${AUTH}" \
-                --data-urlencode "sourcefiles=${dir}/${FILE}" \
-                "${API}/execute/Fileman/delete_files" || true
-              echo
-            done
-            rm -f "${TMP}"
-          }
-          trap cleanup EXIT
-
-          domains="$(curl -sS -H "${AUTH}" "${API}/execute/DomainInfo/list_domains" || true)"
-          main="$(printf '%s' "${domains}" | jq -r '.data.main_domain // empty' 2>/dev/null || true)"
-          echo "main_domain=${main:-<vazio>}"
-          printf '%s' "${domains}" | jq -c '.data | {main_domain, addon_domains, sub_domains}' 2>/dev/null || true
 
           cat > "${TMP}" <<PHP
           <?php
@@ -83,8 +57,18 @@ jobs:
           }
           echo 'host=' . gethostname() . PHP_EOL;
           echo 'php=' . PHP_VERSION . PHP_EOL;
-          echo 'open_basedir=' . ini_get('open_basedir') . PHP_EOL;
+          echo 'docroot=' . (\$_SERVER['DOCUMENT_ROOT'] ?? '') . PHP_EOL;
+          echo 'script=' . (\$_SERVER['SCRIPT_FILENAME'] ?? '') . PHP_EOL;
           PHP
+
+          list_dir() {
+            echo "== list ${1} =="
+            curl -sS -H "${AUTH}" \
+              --data-urlencode "dir=$1" \
+              --data-urlencode "include_hidden=0" \
+              "${API}/Fileman/list_files" 2>/dev/null \
+              | jq -r '.data[]? | "\(.type) \(.name)"' 2>/dev/null || true
+          }
 
           upload() {
             local dir="$1"
@@ -93,24 +77,95 @@ jobs:
               -F "dir=${dir}" \
               -F "overwrite=1" \
               -F "file-1=@${TMP};filename=${FILE}" \
-              "${API}/execute/Fileman/upload_files" || true
+              "${API}/Fileman/upload_files" 2>/dev/null \
+              | jq -c '{status, errors, uploads: (.data.uploads // [] | map({file, succeeded: (.status == 1)}))}' 2>/dev/null || true
             echo
           }
 
           fetch() {
             local host="$1"
-            echo "-- GET https://${host}/${FILE}?k=***"
-            curl -sS --max-time 40 -w '\nhttp_code=%{http_code}\n' "https://${host}/${FILE}?k=${KEY}" || true
+            local label="$2"
+            echo "-- GET https://${host}/${FILE}?k=*** (${label})"
+            curl -sS --max-time 40 -w '\nhttp_code=%{http_code}\n' "https://${host}/${FILE}?k=${KEY}" 2>/dev/null | head -20
             echo
           }
 
-          upload "${DOCROOT}"
-          if [ -n "${main}" ]; then
-            fetch "${main}"
-          fi
-          fetch "apip.cesar.wearemateria.com"
+          delete_file() {
+            local dir="$1"
+            local name="$2"
+            curl -sS -H "${AUTH}" \
+              --data-urlencode "dir=${dir}" \
+              --data-urlencode "file=${name}" \
+              "${API2}?cpanel_jsonapi_user=${CPANEL_USER}&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=deletefiles&cpanel_jsonapi_apiversion=2" 2>/dev/null \
+              | jq -c '{status, errors: (.cpanelresult.error // .errors // empty)}' 2>/dev/null || true
+          }
+
+          cleanup_all() {
+            echo "== cleanup =="
+            for dir in "$@"; do
+              [ -n "${dir}" ] || continue
+              echo "-- delete ${dir}/${FILE}"
+              delete_file "${dir}" "${FILE}"
+              echo "-- delete(prev) ${dir}/${PREV}"
+              delete_file "${dir}" "${PREV}"
+              echo
+            done
+          }
+
+          # 1) Estrutura da conta e onde ficou o ficheiro anterior.
+          list_dir "${HOME_DIR}/"
+          list_dir "${HOME_DIR}/public_html/"
+          list_dir "${HOME_DIR}/domains/"
+
+          # 2) Docroots reais (API2).
+          echo "== API2 SubDomain/listsubdomains (apip) =="
+          curl -sS -H "${AUTH}" "${API2}?cpanel_jsonapi_user=${CPANEL_USER}&cpanel_jsonapi_module=SubDomain&cpanel_jsonapi_func=listsubdomains&cpanel_jsonapi_apiversion=2" 2>/dev/null \
+            | jq -c '.cpanelresult.data[]? | select(.domain | test("apip|cesar")) | {domain, docroot}' 2>/dev/null || true
+          echo "== API2 AddonDomain/listaddondomains =="
+          ADDONS="$(curl -sS -H "${AUTH}" "${API2}?cpanel_jsonapi_user=${CPANEL_USER}&cpanel_jsonapi_module=AddonDomain&cpanel_jsonapi_func=listaddondomains&cpanel_jsonapi_apiversion=2" 2>/dev/null || true)"
+          printf '%s' "${ADDONS}" | jq -c '.cpanelresult.data[]? | {domain, docroot}' 2>/dev/null || true
+
+          CANDIDATES=()
+          for d in wearemateria.com cesar.wearemateria.com; do
+            doc="$(printf '%s' "${ADDONS}" | jq -r --arg d "${d}" '.cpanelresult.data[]? | select(.domain == $d) | .docroot // .documentroot // empty' 2>/dev/null | head -1)"
+            [ -n "${doc}" ] && CANDIDATES+=("${doc}")
+          done
+          CANDIDATES+=("${HOME_DIR}/domains/wearemateria.com/public_html" "${HOME_DIR}/domains/cesar.wearemateria.com/public_html" "${HOME_DIR}/public_html")
+
+          # Dedup mantendo ordem.
+          declare -A SEEN=()
+          DIRS=()
+          for c in "${CANDIDATES[@]}"; do
+            [ -n "${SEEN[${c}]:-}" ] && continue
+            SEEN[${c}]=1
+            DIRS+=("${c}")
+          done
+
+          # 3) Upload + fetch por candidato.
+          upload "${HOME_DIR}/public_html"
+          fetch "cesar.wearemateria.com" "public_html"
+          fetch "wearemateria.com" "public_html"
+
+          for dir in "${DIRS[@]}"; do
+            case "${dir}" in
+              *"/domains/wearemateria.com/public_html")
+                upload "${dir}"
+                fetch "wearemateria.com" "${dir}"
+                ;;
+              *"/domains/cesar.wearemateria.com/public_html")
+                upload "${dir}"
+                fetch "cesar.wearemateria.com" "${dir}"
+                ;;
+            esac
+          done
 
           if [ -n "${DEPLOY_PATH:-}" ]; then
-            upload "${DEPLOY_PATH}"
-            fetch "apip.cesar.wearemateria.com"
+            list_dir "${DEPLOY_PATH}/"
           fi
+
+          # 4) Limpeza (inclui o ficheiro residual da corrida anterior).
+          cleanup_all "${HOME_DIR}/public_html" "${DIRS[@]}" "${DEPLOY_PATH:-}"
+
+          echo "== verificar limpeza =="
+          list_dir "${HOME_DIR}/public_html/"
+          rm -f "${TMP}"
