@@ -1,11 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ParqiHeader } from '../../src/components/ParqiHeader';
 import { useTheme } from '../../src/context/ThemeContext';
-import { FONTS, softShadow } from '../../src/theme/design';
+import { softShadow } from '../../src/theme/design';
 import type { ThemeColors } from '../../src/theme/colors';
 
 const TAB_META: Record<string, { icon: keyof typeof Ionicons.glyphMap; label: string }> = {
@@ -77,8 +77,7 @@ function FluidTabBar({ state, navigation }: Readonly<TabBarProps>) {
                         >
                             {focused ? (
                                 <View style={styles.active}>
-                                    <Ionicons name={meta.icon} size={20} color={colors.primary} />
-                                    <Text style={styles.activeLabel}>{meta.label}</Text>
+                                    <Ionicons name={meta.icon} size={21} color={colors.primary} />
                                 </View>
                             ) : (
                                 <Ionicons name={meta.icon} size={21} color={colors.textMuted} />
@@ -134,19 +133,12 @@ const createStyles = (colors: ThemeColors) =>
             justifyContent: 'center',
         },
         active: {
+            width: 48,
             height: 44,
-            flexDirection: 'row',
             alignItems: 'center',
-            gap: 8,
-            paddingLeft: 10,
-            paddingRight: 16,
+            justifyContent: 'center',
             borderRadius: 18,
             backgroundColor: colors.primarySoft,
-        },
-        activeLabel: {
-            fontFamily: FONTS.semibold,
-            fontSize: 13,
-            color: colors.primary,
         },
         addButton: {
             width: 48,
