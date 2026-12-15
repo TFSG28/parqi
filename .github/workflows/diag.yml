@@ -1,0 +1,98 @@
+name: Diagnostico de rede
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    name: Testar saida da API para a base de dados
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+      CPANEL_USER: ${{ secrets.CPANEL_USER }}
+      CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+      DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH }}
+    steps:
+      - name: Testar TCP a partir do servidor
+        run: |
+          set -euo pipefail
+
+          API="https://${CPANEL_HOST}:2083"
+          AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
+          DOCROOT="/home/${CPANEL_USER}/public_html"
+
+          KEY="$(openssl rand -hex 16)"
+          FILE="parqi-diag-${KEY}.php"
+          TMP="/tmp/${FILE}"
+
+          # O ficheiro so responde a quem souber a chave e e apagado no fim.
+          cleanup() {
+            echo "== cleanup =="
+            for dir in "${DOCROOT}" "${DEPLOY_PATH:-}"; do
+              [ -n "${dir}" ] || continue
+              curl -sS -X POST -H "${AUTH}" \
+                --data-urlencode "sourcefiles=${dir}/${FILE}" \
+                "${API}/execute/Fileman/delete_files" || true
+              echo
+            done
+            rm -f "${TMP}"
+          }
+          trap cleanup EXIT
+
+          domains="$(curl -sS -H "${AUTH}" "${API}/execute/DomainInfo/list_domains" || true)"
+          main="$(printf '%s' "${domains}" | jq -r '.data.main_domain // empty' 2>/dev/null || true)"
+          echo "main_domain=${main:-<vazio>}"
+          printf '%s' "${domains}" | jq -c '.data | {main_domain, addon_domains, sub_domains}' 2>/dev/null || true
+
+          cat > "${TMP}" <<PHP
+          <?php
+          if ((isset(\$_GET['k']) ? \$_GET['k'] : '') !== '${KEY}') { http_response_code(404); exit; }
+          header('Content-Type: text/plain; charset=utf-8');
+          \$ip = @file_get_contents('https://api.ipify.org');
+          echo 'egress_ip=' . (\$ip !== false ? trim(\$ip) : 'unknown') . PHP_EOL;
+          foreach ([12273, 5432, 443, 2083] as \$port) {
+              \$t0 = microtime(true);
+              \$errno = 0;
+              \$errstr = '';
+              \$fp = @fsockopen('188.166.12.146', \$port, \$errno, \$errstr, 8);
+              if (\$fp) {
+                  echo 'tcp_' . \$port . '=OK ' . round((microtime(true) - \$t0) * 1000) . 'ms' . PHP_EOL;
+                  fclose(\$fp);
+              } else {
+                  echo 'tcp_' . \$port . '=FAIL errno=' . \$errno . ' errstr=' . \$errstr . PHP_EOL;
+              }
+          }
+          echo 'host=' . gethostname() . PHP_EOL;
+          echo 'php=' . PHP_VERSION . PHP_EOL;
+          echo 'open_basedir=' . ini_get('open_basedir') . PHP_EOL;
+          PHP
+
+          upload() {
+            local dir="$1"
+            echo "== upload ${dir} =="
+            curl -sS -H "${AUTH}" \
+              -F "dir=${dir}" \
+              -F "overwrite=1" \
+              -F "file-1=@${TMP};filename=${FILE}" \
+              "${API}/execute/Fileman/upload_files" || true
+            echo
+          }
+
+          fetch() {
+            local host="$1"
+            echo "-- GET https://${host}/${FILE}?k=***"
+            curl -sS --max-time 40 -w '\nhttp_code=%{http_code}\n' "https://${host}/${FILE}?k=${KEY}" || true
+            echo
+          }
+
+          upload "${DOCROOT}"
+          if [ -n "${main}" ]; then
+            fetch "${main}"
+          fi
+          fetch "apip.cesar.wearemateria.com"
+
+          if [ -n "${DEPLOY_PATH:-}" ]; then
+            upload "${DEPLOY_PATH}"
+            fetch "apip.cesar.wearemateria.com"
+          fi
