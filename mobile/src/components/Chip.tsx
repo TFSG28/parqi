@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
+import { FONTS, softShadow } from '../theme/design';
 import type { ThemeColors } from '../theme/colors';
 
 interface ChipProps {
@@ -9,6 +10,7 @@ interface ChipProps {
     onPress: () => void;
 }
 
+/** Cápsula de filtro fluida: sem borda, sombra suave, ativa na cor primária. */
 export function Chip({ label, selected, onPress }: ChipProps) {
     const { colors } = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
@@ -17,6 +19,7 @@ export function Chip({ label, selected, onPress }: ChipProps) {
             onPress={onPress}
             style={({ pressed }) => [
                 styles.chip,
+                softShadow(colors.shadow, 'card'),
                 selected && styles.chipSelected,
                 pressed && styles.chipPressed,
             ]}
@@ -32,27 +35,29 @@ export function Chip({ label, selected, onPress }: ChipProps) {
 const createStyles = (colors: ThemeColors) =>
     StyleSheet.create({
         chip: {
-            paddingHorizontal: 12,
-            paddingVertical: 8,
+            paddingHorizontal: 14,
+            paddingVertical: 9,
             borderRadius: 999,
-            borderWidth: 1,
-            borderColor: colors.border,
             backgroundColor: colors.card,
         },
-    chipSelected: {
-        backgroundColor: colors.primary,
-        borderColor: colors.primary,
-    },
-    chipPressed: {
-        opacity: 0.7,
-        transform: [{ scale: 0.97 }],
-    },
+        chipSelected: {
+            backgroundColor: colors.primary,
+            shadowColor: colors.primary,
+            shadowOpacity: 0.28,
+            shadowRadius: 12,
+            shadowOffset: { width: 0, height: 6 },
+            elevation: 4,
+        },
+        chipPressed: {
+            opacity: 0.82,
+            transform: [{ scale: 0.97 }],
+        },
         label: {
+            fontFamily: FONTS.semibold,
             fontSize: 13,
             color: colors.text,
         },
         labelSelected: {
-            color: colors.white,
-            fontWeight: '600',
+            color: colors.onPrimary,
         },
     });

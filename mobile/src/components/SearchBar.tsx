@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
+import { FONTS, softShadow } from '../theme/design';
 import type { ThemeColors } from '../theme/colors';
 
 interface SearchBarProps {
@@ -11,8 +12,8 @@ interface SearchBarProps {
 }
 
 /**
- * Barra de pesquisa minimal — filtra a lista de spots sem navegação extra.
- * Design refinado: fundo subtil, ícone discreto, sem bordas agressivas.
+ * Barra de pesquisa fluida: cartão alto e arredondado, sem borda e com
+ * sombra suave. O botão de limpar aparece só quando há texto.
  */
 export function SearchBar({ value, onChangeText, placeholder = 'Procurar estacionamento…' }: SearchBarProps) {
     const { colors } = useTheme();
@@ -20,8 +21,8 @@ export function SearchBar({ value, onChangeText, placeholder = 'Procurar estacio
 
     return (
         <View style={styles.wrapper}>
-            <View style={styles.bar}>
-                <Ionicons name="search" size={16} color={colors.textMuted} />
+            <View style={[styles.bar, softShadow(colors.shadow, 'raised')]}>
+                <Ionicons name="search" size={20} color={colors.textMuted} />
                 <TextInput
                     style={styles.input}
                     value={value}
@@ -35,11 +36,11 @@ export function SearchBar({ value, onChangeText, placeholder = 'Procurar estacio
                 {value.length > 0 && (
                     <Pressable
                         onPress={() => onChangeText('')}
-                        style={({ pressed }) => pressed && styles.pressed}
+                        style={({ pressed }) => [styles.clear, pressed && styles.pressed]}
                         accessibilityLabel="Limpar pesquisa"
                         hitSlop={8}
                     >
-                        <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+                        <Ionicons name="close" size={15} color={colors.textMuted} />
                     </Pressable>
                 )}
             </View>
@@ -50,26 +51,33 @@ export function SearchBar({ value, onChangeText, placeholder = 'Procurar estacio
 const createStyles = (colors: ThemeColors) =>
     StyleSheet.create({
         wrapper: {
-            marginBottom: 4,
+            marginBottom: 2,
         },
         bar: {
+            minHeight: 56,
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 8,
+            gap: 12,
             backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 16,
-            paddingHorizontal: 16,
-            paddingVertical: 12,
+            borderRadius: 22,
+            paddingHorizontal: 18,
         },
         input: {
             flex: 1,
-            fontSize: 14,
+            fontFamily: FONTS.medium,
+            fontSize: 15,
             color: colors.text,
-            padding: 0,
+            paddingVertical: 0,
+        },
+        clear: {
+            width: 28,
+            height: 28,
+            borderRadius: 14,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.surfaceMuted,
         },
         pressed: {
-            opacity: 0.6,
+            opacity: 0.7,
         },
     });

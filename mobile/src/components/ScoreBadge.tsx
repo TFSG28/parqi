@@ -2,10 +2,10 @@ import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 import { formatScore } from '../lib/geo';
-import { MONO, trustColor } from '../theme/design';
+import { FONTS, trustColor } from '../theme/design';
 import type { ThemeColors } from '../theme/colors';
 
-/** Badge quadrado com a pontuação de confiança, como o ScoreBadge do design v2. */
+/** Badge da pontuação de confiança: tile tonal com o valor em Barlow. */
 export function ScoreBadge({ score, large }: Readonly<{ score: number; large?: boolean }>) {
     const { colors } = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
@@ -15,10 +15,15 @@ export function ScoreBadge({ score, large }: Readonly<{ score: number; large?: b
         <View
             style={[
                 styles.badge,
-                { backgroundColor: color + '18', width: large ? 52 : 40, height: large ? 52 : 40 },
+                {
+                    backgroundColor: color + '18',
+                    width: large ? 56 : 44,
+                    height: large ? 56 : 44,
+                    borderRadius: large ? 18 : 14,
+                },
             ]}
         >
-            <Text style={[styles.text, { color, fontSize: large ? 18 : 14 }]}>
+            <Text style={[styles.text, { color, fontSize: large ? 21 : 15 }]}>
                 {formatScore(score)}
             </Text>
         </View>
@@ -28,14 +33,12 @@ export function ScoreBadge({ score, large }: Readonly<{ score: number; large?: b
 const createStyles = (colors: ThemeColors) =>
     StyleSheet.create({
         badge: {
-            borderRadius: 12,
             alignItems: 'center',
             justifyContent: 'center',
-            minWidth: 40,
+            minWidth: 44,
         },
         text: {
-            fontWeight: '700',
-            fontFamily: MONO,
+            fontFamily: FONTS.extraBold,
             fontVariant: ['tabular-nums'],
         },
     });

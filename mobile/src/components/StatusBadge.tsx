@@ -1,10 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
-import { alpha10, STATUS_DESIGN, themedText } from '../theme/design';
+import { alpha10, FONTS, STATUS_DESIGN, themedText } from '../theme/design';
 import { useTheme } from '../context/ThemeContext';
 import type { ContributionStatus } from '../types/parking';
 
-/** Pill de estado do design v2: ícone + label sobre fundo translúcido, bordas redondas. */
+/** Pill de estado: ícone + label sobre fundo tonal, sem borda. */
 export function StatusBadge({ status }: Readonly<{ status: ContributionStatus }>) {
     const { resolvedScheme } = useTheme();
     const meta = STATUS_DESIGN[status];
@@ -23,12 +23,12 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         alignSelf: 'flex-start',
         paddingHorizontal: 10,
-        paddingVertical: 4,
+        paddingVertical: 5,
         borderRadius: 999,
         gap: 5,
     },
     text: {
+        fontFamily: FONTS.semibold,
         fontSize: 12,
-        fontWeight: '500',
     },
 });

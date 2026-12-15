@@ -22,6 +22,7 @@ import { useAuth } from '../src/context/AuthContext';
 import { useTheme } from '../src/context/ThemeContext';
 import { ApiError, parkingApi } from '../src/lib/api';
 import { CAPACITY_LABELS, TYPE_META } from '../src/lib/geo';
+import { FONTS, softShadow } from '../src/theme/design';
 import type { ThemeColors } from '../src/theme/colors';
 import type { CapacityRange, Geometry, ParkingType } from '../src/types/parking';
 
@@ -248,7 +249,7 @@ export default function ContributeScreen() {
     const mapMarkers =
         mode === 'point'
             ? point
-                ? [{ id: 'point', latitude: point.latitude, longitude: point.longitude, color: colors.primary }]
+                ? [{ id: 'point', latitude: point.latitude, longitude: point.longitude, color: colors.primary, textColor: colors.onPrimary }]
                 : []
             : vertices.map((v, index) => ({
                   id: `vertex-${index}`,
@@ -311,7 +312,7 @@ export default function ContributeScreen() {
                                 onPress={undoVertex}
                                 disabled={vertices.length === 0}
                             >
-                                <Ionicons name="arrow-undo" size={18} color={colors.white} />
+                                <Ionicons name="arrow-undo" size={18} color={colors.onPrimary} />
                                 <Text style={styles.polygonButtonText}>Desfazer</Text>
                             </Pressable>
                             <Pressable
@@ -323,7 +324,7 @@ export default function ContributeScreen() {
                                 onPress={() => setVertices([])}
                                 disabled={vertices.length === 0}
                             >
-                                <Ionicons name="trash" size={18} color={colors.white} />
+                                <Ionicons name="trash" size={18} color={colors.onPrimary} />
                                 <Text style={styles.polygonButtonText}>Limpar</Text>
                             </Pressable>
                             <Text style={styles.polygonCount}>
@@ -402,7 +403,7 @@ export default function ContributeScreen() {
                             <Switch
                                 value={details[field.key]}
                                 onValueChange={(value) => setDetails((current) => ({ ...current, [field.key]: value }))}
-                                trackColor={{ true: colors.primary }}
+                                trackColor={{ false: colors.muted, true: colors.primary }}
                             />
                         </View>
                     ))}
@@ -451,22 +452,22 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         flex: 1,
     },
     content: {
-        padding: 16,
-        gap: 8,
+        paddingHorizontal: 20,
+        paddingTop: 14,
         paddingBottom: 40,
+        gap: 8,
     },
     rulesCard: {
         flexDirection: 'row',
         alignItems: 'flex-start',
         gap: 10,
-        backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 12,
-        padding: 12,
+        backgroundColor: colors.primarySoft,
+        borderRadius: 20,
+        padding: 14,
     },
     rulesText: {
         flex: 1,
+        fontFamily: FONTS.regular,
         fontSize: 12,
         lineHeight: 18,
         color: colors.textMuted,
@@ -476,11 +477,11 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         gap: 8,
     },
     mapCard: {
-        borderRadius: 16,
+        borderRadius: 26,
         overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.border,
         marginVertical: 8,
+        backgroundColor: colors.card,
+        ...softShadow(colors.shadow, 'card'),
     },
     map: {
         height: 260,
@@ -497,15 +498,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         alignItems: 'center',
         gap: 4,
         backgroundColor: colors.primary,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 999,
         opacity: 1,
     },
     polygonButtonText: {
-        color: colors.white,
+        color: colors.onPrimary,
+        fontFamily: FONTS.semibold,
         fontSize: 12,
-        fontWeight: '600',
     },
     polygonButtonDisabled: {
         opacity: 0.45,
@@ -513,6 +514,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     polygonCount: {
         flex: 1,
         textAlign: 'right',
+        fontFamily: FONTS.medium,
         fontSize: 12,
         color: colors.textMuted,
     },
@@ -526,23 +528,27 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         backgroundColor: colors.card,
     },
     pointHintText: {
+        fontFamily: FONTS.medium,
         fontSize: 12,
         color: colors.textMuted,
         textAlign: 'center',
     },
     label: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: colors.text,
-        marginTop: 10,
+        fontFamily: FONTS.semibold,
+        fontSize: 11,
+        letterSpacing: 0.8,
+        textTransform: 'uppercase',
+        color: colors.textMuted,
+        marginTop: 14,
     },
     input: {
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 12,
-        padding: 12,
+        borderRadius: 18,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
         backgroundColor: colors.card,
         color: colors.text,
+        fontFamily: FONTS.medium,
+        fontSize: 15,
         marginTop: 4,
     },
     textArea: {
@@ -563,12 +569,10 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     },
     detailsCard: {
         backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 16,
-        padding: 12,
+        borderRadius: 20,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
         marginTop: 4,
-        gap: 2,
     },
     detailLabelRow: {
         flexDirection: 'row',
@@ -576,6 +580,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         gap: 8,
     },
     detailLabel: {
+        fontFamily: FONTS.medium,
         fontSize: 14,
         color: colors.text,
     },
@@ -585,19 +590,21 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         justifyContent: 'center',
         gap: 8,
         backgroundColor: colors.accent,
-        borderRadius: 14,
-        paddingVertical: 14,
+        borderRadius: 18,
+        minHeight: 54,
         marginTop: 20,
+        ...softShadow(colors.accent, 'raised'),
     },
     submitText: {
         color: colors.onAccent,
-        fontWeight: '700',
+        fontFamily: FONTS.bold,
         fontSize: 15,
-    },        buttonDisabled: {
-            opacity: 0.6,
-        },
-        pressed: {
-            opacity: 0.85,
-            transform: [{ scale: 0.99 }],
-        },
-    });
+    },
+    buttonDisabled: {
+        opacity: 0.6,
+    },
+    pressed: {
+        opacity: 0.85,
+        transform: [{ scale: 0.99 }],
+    },
+});

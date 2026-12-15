@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import type { ViewStyle } from 'react-native';
 import type { Ionicons } from '@expo/vector-icons';
 import type { ContributionStatus, ParkingType } from '../types/parking';
 
@@ -6,6 +7,57 @@ type IoniconName = keyof typeof Ionicons.glyphMap;
 
 /** Fonte mono usada em labels/valores/badges, como o font-mono do design. */
 export const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
+
+/**
+ * Barlow / Barlow Condensed carregadas em assets/fonts (ver app/_layout.tsx).
+ * Cada peso é uma família própria: no Android, fontWeight não seleciona pesos
+ * de fontes personalizadas.
+ */
+export const FONTS = {
+    regular: 'Barlow_400Regular',
+    medium: 'Barlow_500Medium',
+    semibold: 'Barlow_600SemiBold',
+    bold: 'Barlow_700Bold',
+    extraBold: 'Barlow_800ExtraBold',
+    condensed: 'BarlowCondensed_800ExtraBold',
+    condensedBold: 'BarlowCondensed_700Bold',
+} as const;
+
+/** Raios da direção fluida: cartões 22–28, folhas 32, cápsulas 999. */
+export const RADIUS = {
+    sm: 12,
+    md: 16,
+    lg: 18,
+    xl: 22,
+    xxl: 26,
+    sheet: 32,
+    pill: 999,
+} as const;
+
+const SHADOW_LEVELS = {
+    card: { opacity: 0.06, radius: 18, offset: 8, elevation: 3 },
+    raised: { opacity: 0.10, radius: 24, offset: 10, elevation: 5 },
+    floating: { opacity: 0.16, radius: 30, offset: 12, elevation: 8 },
+    sheet: { opacity: 0.18, radius: 40, offset: -12, elevation: 12 },
+} as const;
+
+/**
+ * Sombra suave consistente. No escuro as superfícies já se distinguem pelo
+ * tom; a sombra é mais profunda para dar separação sem desenhar bordas.
+ */
+export function softShadow(
+    color: string,
+    level: keyof typeof SHADOW_LEVELS = 'card'
+): ViewStyle {
+    const spec = SHADOW_LEVELS[level];
+    return {
+        shadowColor: color,
+        shadowOpacity: spec.opacity,
+        shadowRadius: spec.radius,
+        shadowOffset: { width: 0, height: spec.offset },
+        elevation: spec.elevation,
+    };
+}
 
 /** Paleta fixa do design (tons tailwind-400 usados nos badges/chips). */
 export const PALETTE = {

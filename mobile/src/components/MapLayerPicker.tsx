@@ -10,6 +10,7 @@ import {
     type ViewStyle,
 } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
+import { FONTS, softShadow } from '../theme/design';
 import type { ThemeColors } from '../theme/colors';
 import type { MapLayer } from './OsmMap';
 
@@ -38,9 +39,10 @@ interface MapLayerPickerProps {
     style?: StyleProp<ViewStyle>;
 }
 
-/** Botão flutuante de camadas do mapa: abre um menu compacto e guarda a escolha. */
+/** Botão flutuante de camadas: menu em cartão elevado, escolha persistida. */
 export function MapLayerPicker({ onChange, style }: MapLayerPickerProps) {
     const { colors } = useTheme();
+    const styles = createStyles(colors);
     const [open, setOpen] = useState(false);
     const [layer, setLayer] = useState<MapLayer>('standard');
 
@@ -67,8 +69,8 @@ export function MapLayerPicker({ onChange, style }: MapLayerPickerProps) {
     return (
         <View style={[styles.wrap, style]}>
             {open && (
-                <View style={[styles.menu, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                    <Text style={[styles.menuTitle, { color: colors.textMuted }]}>Camadas do mapa</Text>
+                <View style={[styles.menu, softShadow(colors.shadow, 'floating')]}>
+                    <Text style={styles.menuTitle}>Camadas do mapa</Text>
                     {LAYER_OPTIONS.map((opt) => {
                         const active = layer === opt.id;
                         return (
@@ -76,7 +78,7 @@ export function MapLayerPicker({ onChange, style }: MapLayerPickerProps) {
                                 key={opt.id}
                                 style={({ pressed }) => [
                                     styles.option,
-                                    active && { backgroundColor: colors.background },
+                                    active && { backgroundColor: colors.primarySoft },
                                     pressed && styles.pressed,
                                 ]}
                                 onPress={() => select(opt.id)}
@@ -92,82 +94,71 @@ export function MapLayerPicker({ onChange, style }: MapLayerPickerProps) {
                 </View>
             )}
             <Pressable
-                style={({ pressed }) => [
-                    styles.fab,
-                    { backgroundColor: colors.card, borderColor: colors.border },
-                    pressed && styles.pressed,
-                ]}
+                style={({ pressed }) => [styles.fab, softShadow(colors.shadow, 'raised'), pressed && styles.pressed]}
                 onPress={() => setOpen((v) => !v)}
                 accessibilityLabel="Camadas do mapa"
                 accessibilityState={{ expanded: open }}
                 hitSlop={6}
             >
-                <Ionicons name="layers" size={20} color={colors.primary} />
+                <Ionicons name="layers-outline" size={21} color={colors.primary} />
             </Pressable>
         </View>
     );
 }
 
-const styles = StyleSheet.create({
-    wrap: {
-        alignItems: 'flex-end',
-        gap: 10,
-    },
-    fab: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        shadowColor: '#000',
-        shadowOpacity: 0.15,
-        shadowRadius: 6,
-        shadowOffset: { width: 0, height: 2 },
-        elevation: 4,
-    },
-    menu: {
-        borderRadius: 14,
-        borderWidth: 1,
-        paddingVertical: 6,
-        minWidth: 158,
-        shadowColor: '#000',
-        shadowOpacity: 0.18,
-        shadowRadius: 10,
-        shadowOffset: { width: 0, height: 4 },
-        elevation: 8,
-    },
-    menuTitle: {
-        fontSize: 10,
-        fontWeight: '600',
-        textTransform: 'uppercase',
-        letterSpacing: 0.6,
-        paddingHorizontal: 12,
-        paddingTop: 6,
-        paddingBottom: 4,
-    },
-    option: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        paddingHorizontal: 12,
-        paddingVertical: 9,
-        borderRadius: 10,
-    },
-    swatch: {
-        width: 16,
-        height: 16,
-        borderRadius: 4,
-        borderWidth: 1,
-        borderColor: 'rgba(0,0,0,0.15)',
-    },
-    optionText: {
-        flex: 1,
-        fontSize: 13,
-        fontWeight: '600',
-    },
-    pressed: {
-        opacity: 0.85,
-        transform: [{ scale: 0.98 }],
-    },
-});
+const createStyles = (colors: ThemeColors) =>
+    StyleSheet.create({
+        wrap: {
+            alignItems: 'flex-end',
+            gap: 10,
+        },
+        fab: {
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.card,
+        },
+        menu: {
+            borderRadius: 22,
+            paddingVertical: 8,
+            minWidth: 172,
+            backgroundColor: colors.card,
+        },
+        menuTitle: {
+            fontFamily: FONTS.semibold,
+            fontSize: 10,
+            textTransform: 'uppercase',
+            letterSpacing: 0.8,
+            color: colors.textMuted,
+            paddingHorizontal: 14,
+            paddingTop: 6,
+            paddingBottom: 6,
+        },
+        option: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderRadius: 14,
+            marginHorizontal: 6,
+        },
+        swatch: {
+            width: 18,
+            height: 18,
+            borderRadius: 6,
+            borderWidth: 1,
+            borderColor: 'rgba(0,0,0,0.12)',
+        },
+        optionText: {
+            flex: 1,
+            fontFamily: FONTS.semibold,
+            fontSize: 13,
+        },
+        pressed: {
+            opacity: 0.82,
+            transform: [{ scale: 0.97 }],
+        },
+    });

@@ -10,6 +10,7 @@ import {
     Pressable,
     RefreshControl,
     ScrollView,
+    Share,
     StyleSheet,
     Text,
     TextInput,
@@ -17,6 +18,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppMap } from '../../src/components/AppMap';
+import { BrandTile } from '../../src/components/BrandTile';
 import { ScoreBadge } from '../../src/components/ScoreBadge';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { TrustBar } from '../../src/components/TrustBar';
@@ -26,7 +28,7 @@ import { useTheme } from '../../src/context/ThemeContext';
 import { ApiError, parkingApi } from '../../src/lib/api';
 import { CAPACITY_LABELS, directionsUrl, formatDate, formatScore } from '../../src/lib/geo';
 import { freshnessLabel, isStale, readCachedSpot, trustMessage, writeSpotToCache } from '../../src/lib/parking';
-import { AMENITY_DESIGN, MONO, PALETTE, SOURCE_LABELS, themedText, trustColor, TYPE_DESIGN } from '../../src/theme/design';
+import { AMENITY_DESIGN, FONTS, PALETTE, softShadow, SOURCE_LABELS, themedText, trustColor, TYPE_DESIGN } from '../../src/theme/design';
 import type { ThemeColors } from '../../src/theme/colors';
 import type { ParkingSpot } from '../../src/types/parking';
 
@@ -34,13 +36,6 @@ function priceLabel(isFree: boolean | null): string {
     if (isFree === true) return 'Gratuito';
     if (isFree === false) return 'Pago';
     return '—';
-}
-
-function trustCaption(score: number): string {
-    // Os limiares espelham o TrustCalculator: aprovado a 5, sinalizado abaixo de 3.
-    if (score >= 8) return 'Bem verificado pela comunidade.';
-    if (score >= 5) return 'Verificado pela comunidade.';
-    return 'Em revisão. Confirma antes de ir.';
 }
 
 /** Leaflet usa pares [lat, lng]; o GeoJSON vem [lng, lat]. */
@@ -79,10 +74,12 @@ function VoteButton({ dir, voted, voting, onPress, styles, mutedColor }: Readonl
             ]}
             onPress={onPress}
             disabled={voting}
+            accessibilityRole="button"
+            accessibilityLabel={isUp ? 'Confirmar estacionamento' : 'Reportar estacionamento'}
         >
             <Ionicons
                 name={isUp ? 'thumbs-up' : 'thumbs-down'}
-                size={16}
+                size={17}
                 color={active ? activeColor : mutedColor}
             />
             <Text style={[styles.voteText, active && { color: activeColor }]}>
@@ -98,7 +95,7 @@ export default function ParkingDetailScreen() {
     const { user } = useAuth();
     const { isFavorite, toggleFavorite, refreshFavorite } = useFavorites();
     const { colors } = useTheme();
-    const styles = useMemo(() => createStyles(colors), [colors]);
+    const styles = useMemo(() => createStyles(colors, insets.bottom), [colors, insets.bottom]);
 
     const [spot, setSpot] = useState<ParkingSpot | null>(null);
     const spotRef = useRef<ParkingSpot | null>(null);
@@ -220,6 +217,13 @@ export default function ParkingDetailScreen() {
         }
     };
 
+    const shareSpot = () => {
+        if (!spot) return;
+        Share.share({
+            message: `${spot.name} no Parqi: ${directionsUrl(spot.latitude ?? 0, spot.longitude ?? 0)}`,
+        }).catch(() => {});
+    };
+
     const openSuggest = () => {
         if (!requireAuth()) return;
         router.push(`/suggest/${spot!.id}`);
@@ -238,6 +242,9 @@ export default function ParkingDetailScreen() {
         return (
             <View style={styles.center}>
                 <Stack.Screen options={{ headerShown: false }} />
+                <View style={styles.emptyIcon}>
+                    <Ionicons name="car-outline" size={30} color={colors.primary} />
+                </View>
                 <Text style={styles.emptyTitle}>Estacionamento não encontrado</Text>
                 <Pressable
                     style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
@@ -267,216 +274,274 @@ export default function ParkingDetailScreen() {
     ];
 
     return (
-        <ScrollView
-            style={styles.container}
-            contentContainerStyle={styles.scrollContent}
-            refreshControl={
-                <RefreshControl
-                    refreshing={refreshing}
-                    onRefresh={() => load({ refresh: true })}
-                    tintColor={colors.primary}
-                />
-            }
-        >
+        <View style={styles.container}>
             <Stack.Screen options={{ headerShown: false }} />
-
-            {offlineSnapshot && (
-                <View style={styles.offlineBanner} accessibilityRole="alert">
-                    <Ionicons name="cloud-offline-outline" size={15} color={colors.accent} />
-                    <Text style={styles.offlineBannerText}>Sem ligação. Esta informação pode estar desatualizada.</Text>
-                </View>
-            )}
-
-            {/* Hero — gradiente na cor da confiança, como no design v2 */}
-            <View style={[styles.hero, { paddingTop: insets.top + 12, backgroundColor: scoreColor + '14' }]}>
-                <View style={styles.heroRow}>
-                    <Pressable
-                        style={({ pressed }) => [styles.backLink, pressed && styles.pressed]}
-                        onPress={() => router.back()}
-                        accessibilityRole="button"
-                        accessibilityLabel="Voltar"
-                        hitSlop={8}
-                    >
-                        <Ionicons name="arrow-back" size={16} color={colors.textMuted} />
-                        <Text style={styles.backLinkText}>Voltar</Text>
-                    </Pressable>
-                    <Pressable
-                        style={({ pressed }) => [styles.favBtn, pressed && styles.pressed]}
-                        onPress={() => {
-                            Haptics.selectionAsync().catch(() => {});
-                            toggleFavorite(spot);
-                        }}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={isFavorite(spot.id) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-                    >
-                        <Ionicons
-                            name={isFavorite(spot.id) ? 'heart' : 'heart-outline'}
-                            size={16}
-                            color={isFavorite(spot.id) ? colors.accent : colors.textMuted}
-                        />
-                    </Pressable>
-                </View>
-
-                <View style={styles.heroBody}>
-                    <View style={styles.heroTitleWrap}>
-                        <StatusBadge status={spot.status} />
-                        <Text style={styles.name}>{spot.name}</Text>
-                        {spot.description ? (
-                            <Text style={styles.address}>{spot.description}</Text>
-                        ) : null}
-                    </View>
-                    <View style={styles.heroScore}>
-                        <ScoreBadge score={spot.trustScore} large />
-                        <Text style={styles.heroScoreLabel}>CONFIANÇA</Text>
-                    </View>
-                </View>
-            </View>
-
-            <View style={styles.body}>
-                {/* Factos-chave */}
-                <View style={styles.card}>
-                    <View style={styles.factsGrid}>
-                        {keyFacts.map(({ label, value, highlight }) => (
-                            <View key={label} style={styles.factCell}>
-                                <Text style={styles.factLabel}>{label}</Text>
-                                <Text style={[styles.factValue, highlight && { color: colors.primary }]}>
-                                    {value}
-                                </Text>
-                            </View>
-                        ))}
-                    </View>
-                </View>
-
-                {/* Confiança */}
-                <View style={styles.card}>
-                    <View style={styles.trustHeader}>
-                        <Text style={styles.sectionLabel}>Confiança da comunidade</Text>
-                        <Text style={[styles.trustValue, { color: scoreColor }]}>
-                            {formatScore(spot.trustScore)}
-                            <Text style={styles.trustMax}>/10</Text>
-                        </Text>
-                    </View>
-                    <TrustBar trustScore={spot.trustScore} />
-                    <Text style={styles.trustCaption}>{trustMessage(spot)}</Text>
-                    <View style={styles.freshnessRow}>
-                        <Ionicons name={isStale(spot.updatedAt) ? 'time-outline' : 'checkmark-circle-outline'} size={14} color={isStale(spot.updatedAt) ? colors.accent : colors.primary} />
-                        <Text style={styles.freshnessText}>{freshnessLabel(spot.updatedAt)}</Text>
-                    </View>
-                </View>
-
-                {/* Comodidades */}
-                {amenities.length > 0 && (
-                    <View style={styles.card}>
-                        <Text style={styles.sectionLabel}>Comodidades</Text>
-                        <View style={styles.amenityGrid}>
-                            {amenities.map((a) => (
-                                <View key={a.key} style={styles.amenityCell}>
-                                    <Ionicons name={a.icon} size={14} color={colors.primary} />
-                                    <Text style={styles.amenityText}>{a.label}</Text>
-                                </View>
-                            ))}
-                        </View>
-                    </View>
-                )}
-
-                {/* Votos da comunidade */}
-                <View style={styles.card}>
-                    <Text style={styles.sectionLabel}>Votos da comunidade</Text>
-                    {isOwner ? (
-                        <Text style={styles.ownerVoteHint}>
-                            Este estacionamento é teu — a comunidade decide.
-                        </Text>
-                    ) : (
-                        <>
-                            <View style={styles.voteRow}>
-                                <VoteButton
-                                    dir="up"
-                                    voted={voted}
-                                    voting={voting}
-                                    onPress={() => handleVote(1)}
-                                    styles={styles}
-                                    mutedColor={colors.textMuted}
-                                />
-                                <VoteButton
-                                    dir="down"
-                                    voted={voted}
-                                    voting={voting}
-                                    onPress={() => handleVote(-1)}
-                                    styles={styles}
-                                    mutedColor={colors.textMuted}
-                                />
-                            </View>
-                            {voted && (
-                                <Text style={styles.undoHint}>Toca no teu voto para o anular.</Text>
-                            )}
-                            {!user && (
-                                <Text style={styles.authHint}>Inicia sessão para votar.</Text>
-                            )}
-                        </>
-                    )}
-                </View>
-
-                {/* Localização */}
-                <View style={styles.card}>
-                    <Text style={styles.sectionLabel}>Localização</Text>
-                    {spot.latitude !== null && spot.longitude !== null ? (
-                        <Text style={styles.coords}>
-                            {spot.latitude.toFixed(5)}°N, {Math.abs(spot.longitude).toFixed(5)}°O
-                        </Text>
-                    ) : (
-                        <Text style={styles.coords}>Coordenadas não disponíveis</Text>
-                    )}
-                    <Text style={styles.submittedBy}>Fonte: {SOURCE_LABELS[spot.source] ?? 'Desconhecida'}</Text>
-                    <Text style={styles.availabilityNote}>Disponibilidade atual: não disponível</Text>
-                </View>
-
-                {/* Mapa */}
-                <View style={styles.mapCard}>
+            <ScrollView
+                style={styles.scroll}
+                contentContainerStyle={styles.scrollContent}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={() => load({ refresh: true })}
+                        tintColor={colors.primary}
+                    />
+                }
+            >
+                <View style={styles.hero}>
                     <AppMap
                         center={mapCenter}
                         zoom={16}
-                        interactive={false}
                         polygon={polygonRing}
                         polyline={linePoints}
                         brandColor={colors.primary}
                         accentColor={colors.accent}
                         markers={
                             spot.latitude !== null && spot.longitude !== null
-                                ? [{ id: spot.id, latitude: spot.latitude, longitude: spot.longitude, color: colors.primary }]
+                                ? [{
+                                    id: spot.id,
+                                    latitude: spot.latitude,
+                                    longitude: spot.longitude,
+                                    color: colors.primary,
+                                    textColor: colors.onPrimary,
+                                }]
                                 : []
                         }
-                        style={styles.mapPreview}
+                        style={styles.mapHero}
                     />
+                    <View style={[styles.heroControls, { top: insets.top + 10 }]}>
+                        <Pressable
+                            style={({ pressed }) => [
+                                styles.heroButton,
+                                softShadow(colors.shadow, 'raised'),
+                                pressed && styles.pressed,
+                            ]}
+                            onPress={() => router.back()}
+                            accessibilityRole="button"
+                            accessibilityLabel="Voltar"
+                            hitSlop={8}
+                        >
+                            <Ionicons name="arrow-back" size={20} color={colors.text} />
+                        </Pressable>
+                        <View style={styles.heroControlsRight}>
+                            <Pressable
+                                style={({ pressed }) => [
+                                    styles.heroButton,
+                                    softShadow(colors.shadow, 'raised'),
+                                    pressed && styles.pressed,
+                                ]}
+                                onPress={shareSpot}
+                                accessibilityRole="button"
+                                accessibilityLabel="Partilhar estacionamento"
+                                hitSlop={8}
+                            >
+                                <Ionicons name="share-outline" size={19} color={colors.text} />
+                            </Pressable>
+                            <Pressable
+                                style={({ pressed }) => [
+                                    styles.heroButton,
+                                    softShadow(colors.shadow, 'raised'),
+                                    pressed && styles.pressed,
+                                ]}
+                                onPress={() => {
+                                    Haptics.selectionAsync().catch(() => {});
+                                    toggleFavorite(spot);
+                                }}
+                                accessibilityRole="button"
+                                accessibilityLabel={isFavorite(spot.id) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+                                hitSlop={8}
+                            >
+                                <Ionicons
+                                    name={isFavorite(spot.id) ? 'heart' : 'heart-outline'}
+                                    size={19}
+                                    color={isFavorite(spot.id) ? colors.accent : colors.text}
+                                />
+                            </Pressable>
+                        </View>
+                    </View>
                 </View>
 
-                {/* Ações */}
-                <Pressable
-                    style={({ pressed }) => [styles.routeBtn, pressed && styles.pressed]}
-                    onPress={openRoute}
-                >
-                    <Ionicons name="navigate" size={16} color={colors.white} />
-                    <Text style={styles.routeText}>Rota</Text>
-                </Pressable>
-                <Pressable
-                    style={({ pressed }) => [styles.suggestBtn, pressed && styles.pressed]}
-                    onPress={openSuggest}
-                >
-                    <Ionicons
-                        name={isOwner ? 'create-outline' : 'git-compare-outline'}
-                        size={16}
-                        color={colors.primary}
-                    />
-                    <Text style={styles.suggestText}>
-                        {isOwner ? 'Editar este estacionamento' : 'Sugerir alteração ou informação'}
-                    </Text>
-                </Pressable>
-            </View>
+                <View style={[styles.sheet, softShadow(colors.shadow, 'sheet')]}>
+                    <View style={styles.grabber} />
+
+                    {offlineSnapshot && (
+                        <View style={styles.offlineBanner} accessibilityRole="alert">
+                            <Ionicons name="cloud-offline-outline" size={15} color={colors.warning} />
+                            <Text style={styles.offlineBannerText}>Sem ligação. Esta informação pode estar desatualizada.</Text>
+                        </View>
+                    )}
+
+                    <View style={styles.identity}>
+                        <BrandTile size={54} />
+                        <View style={styles.identityCopy}>
+                            <StatusBadge status={spot.status} />
+                            <Text style={styles.name}>{spot.name}</Text>
+                            {spot.description ? (
+                                <Text style={styles.address} numberOfLines={2}>{spot.description}</Text>
+                            ) : null}
+                        </View>
+                        <View style={styles.scoreWrap}>
+                            <ScoreBadge score={spot.trustScore} large />
+                            <Text style={styles.scoreLabel}>CONFIANÇA</Text>
+                        </View>
+                    </View>
+
+                    <View style={styles.trustCard}>
+                        <View style={styles.trustHeader}>
+                            <Text style={styles.sectionLabel}>Confiança da comunidade</Text>
+                            <Text style={[styles.trustValue, { color: scoreColor }]}>
+                                {formatScore(spot.trustScore)}
+                                <Text style={styles.trustMax}>/10</Text>
+                            </Text>
+                        </View>
+                        <TrustBar trustScore={spot.trustScore} />
+                        <Text style={styles.trustCaption}>{trustMessage(spot)}</Text>
+                        <View style={styles.freshnessRow}>
+                            <Ionicons
+                                name={isStale(spot.updatedAt) ? 'time-outline' : 'checkmark-circle-outline'}
+                                size={14}
+                                color={isStale(spot.updatedAt) ? colors.warning : colors.success}
+                            />
+                            <Text style={styles.freshnessText}>{freshnessLabel(spot.updatedAt)}</Text>
+                        </View>
+                    </View>
+
+                    <View style={styles.actions}>
+                        <Pressable
+                            style={({ pressed }) => [
+                                styles.routeBtn,
+                                softShadow(colors.accent, 'raised'),
+                                pressed && styles.pressed,
+                            ]}
+                            onPress={openRoute}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Abrir rota para ${spot.name}`}
+                        >
+                            <Ionicons name="navigate" size={18} color={colors.onAccent} />
+                            <Text style={styles.routeText}>Rota</Text>
+                        </Pressable>
+                        <Pressable
+                            style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
+                            onPress={() => {
+                                Haptics.selectionAsync().catch(() => {});
+                                toggleFavorite(spot);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={isFavorite(spot.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+                        >
+                            <Ionicons
+                                name={isFavorite(spot.id) ? 'heart' : 'heart-outline'}
+                                size={18}
+                                color={colors.primary}
+                            />
+                            <Text style={styles.saveText}>
+                                {isFavorite(spot.id) ? 'Guardado' : 'Guardar'}
+                            </Text>
+                        </Pressable>
+                    </View>
+
+                    <View style={styles.factsGrid}>
+                        {keyFacts.map(({ label, value, highlight }) => (
+                            <View key={label} style={styles.factCell}>
+                                <Text style={styles.factLabel}>{label}</Text>
+                                <Text style={[styles.factValue, highlight && { color: colors.success }]}>
+                                    {value}
+                                </Text>
+                            </View>
+                        ))}
+                    </View>
+
+                    {amenities.length > 0 && (
+                        <View style={styles.section}>
+                            <Text style={styles.sectionLabel}>Comodidades</Text>
+                            <View style={styles.amenityGrid}>
+                                {amenities.map((a) => (
+                                    <View key={a.key} style={styles.amenityCell}>
+                                        <Ionicons name={a.icon} size={15} color={colors.primary} />
+                                        <Text style={styles.amenityText}>{a.label}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        </View>
+                    )}
+
+                    <View style={styles.section}>
+                        <Text style={styles.sectionLabel}>Votos da comunidade</Text>
+                        {isOwner ? (
+                            <Text style={styles.ownerVoteHint}>
+                                Este estacionamento é teu. A comunidade decide.
+                            </Text>
+                        ) : (
+                            <>
+                                <View style={styles.voteRow}>
+                                    <VoteButton
+                                        dir="up"
+                                        voted={voted}
+                                        voting={voting}
+                                        onPress={() => handleVote(1)}
+                                        styles={styles}
+                                        mutedColor={colors.textMuted}
+                                    />
+                                    <VoteButton
+                                        dir="down"
+                                        voted={voted}
+                                        voting={voting}
+                                        onPress={() => handleVote(-1)}
+                                        styles={styles}
+                                        mutedColor={colors.textMuted}
+                                    />
+                                </View>
+                                {voted && (
+                                    <Text style={styles.undoHint}>Toca no teu voto para o anular.</Text>
+                                )}
+                                {!user && (
+                                    <Text style={styles.authHint}>Inicia sessão para votar.</Text>
+                                )}
+                            </>
+                        )}
+                    </View>
+
+                    <View style={styles.section}>
+                        <Text style={styles.sectionLabel}>Localização</Text>
+                        <View style={styles.locationCard}>
+                            <View style={styles.locationRow}>
+                                <Ionicons name="location-outline" size={16} color={colors.textMuted} />
+                                <Text style={styles.coords}>
+                                    {spot.latitude !== null && spot.longitude !== null
+                                        ? `${spot.latitude.toFixed(5)}°N, ${Math.abs(spot.longitude).toFixed(5)}°O`
+                                        : 'Coordenadas não disponíveis'}
+                                </Text>
+                            </View>
+                            <Text style={styles.submittedBy}>
+                                Fonte: {SOURCE_LABELS[spot.source] ?? 'Desconhecida'}
+                            </Text>
+                            <Text style={styles.availabilityNote}>
+                                Disponibilidade atual: não disponível
+                            </Text>
+                        </View>
+                    </View>
+
+                    <Pressable
+                        style={({ pressed }) => [styles.suggestBtn, pressed && styles.pressed]}
+                        onPress={openSuggest}
+                    >
+                        <Ionicons
+                            name={isOwner ? 'create-outline' : 'git-compare-outline'}
+                            size={17}
+                            color={colors.primary}
+                        />
+                        <Text style={styles.suggestText}>
+                            {isOwner ? 'Editar este estacionamento' : 'Sugerir alteração ou informação'}
+                        </Text>
+                        <Ionicons name="chevron-forward" size={15} color={colors.primary} />
+                    </Pressable>
+                </View>
+            </ScrollView>
 
             {/* Modal motivo do voto negativo */}
             <Modal visible={reasonModal} transparent animationType="slide">
                 <View style={styles.modalBackdrop}>
-                    <View style={styles.modalCard}>
+                    <View style={[styles.modalCard, { paddingBottom: insets.bottom + 20 }]}>
+                        <View style={styles.grabber} />
                         <Text style={styles.modalTitle}>Porque é que este estacionamento está errado?</Text>
                         <TextInput
                             style={styles.modalInput}
@@ -505,17 +570,20 @@ export default function ParkingDetailScreen() {
                     </View>
                 </View>
             </Modal>
-        </ScrollView>
+        </View>
     );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, bottomInset: number) => StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: colors.background,
     },
+    scroll: {
+        flex: 1,
+    },
     scrollContent: {
-        paddingBottom: 40,
+        paddingBottom: Math.max(bottomInset, 16) + 12,
     },
     center: {
         flex: 1,
@@ -525,117 +593,117 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         padding: 24,
         backgroundColor: colors.background,
     },
+    emptyIcon: {
+        width: 68,
+        height: 68,
+        borderRadius: 24,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: colors.primarySoft,
+    },
     emptyTitle: {
-        fontSize: 16,
-        color: colors.textMuted,
+        fontFamily: FONTS.bold,
+        fontSize: 17,
+        color: colors.text,
+        textAlign: 'center',
+    },
+    hero: {
+        height: 320,
+        backgroundColor: colors.surfaceMuted,
+    },
+    mapHero: {
+        flex: 1,
+    },
+    heroControls: {
+        position: 'absolute',
+        left: 16,
+        right: 16,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    heroControlsRight: {
+        flexDirection: 'row',
+        gap: 10,
+    },
+    heroButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: colors.card,
+    },
+    sheet: {
+        marginTop: -30,
+        borderTopLeftRadius: 32,
+        borderTopRightRadius: 32,
+        backgroundColor: colors.background,
+        paddingHorizontal: 16,
+        paddingTop: 8,
+        paddingBottom: 24,
+    },
+    grabber: {
+        alignSelf: 'center',
+        width: 38,
+        height: 4,
+        borderRadius: 2,
+        backgroundColor: colors.muted,
+        marginBottom: 14,
     },
     offlineBanner: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        paddingHorizontal: 16,
+        paddingHorizontal: 14,
         paddingVertical: 10,
-        backgroundColor: colors.accent + '18',
+        borderRadius: 16,
+        backgroundColor: colors.warningSoft,
+        marginBottom: 12,
     },
     offlineBannerText: {
         flex: 1,
+        fontFamily: FONTS.medium,
         fontSize: 12,
         color: colors.text,
     },
-    hero: {
-        paddingHorizontal: 16,
-        paddingBottom: 28,
-    },
-    heroRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: 20,
-    },
-    backLink: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-    },
-    backLinkText: {
-        fontSize: 14,
-        color: colors.textMuted,
-    },
-    favBtn: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        backgroundColor: colors.card + 'CC',
-        borderWidth: 1,
-        borderColor: colors.border,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    heroBody: {
+    identity: {
         flexDirection: 'row',
         alignItems: 'flex-start',
         gap: 12,
     },
-    heroTitleWrap: {
+    identityCopy: {
         flex: 1,
         minWidth: 0,
+        gap: 6,
     },
     name: {
-        fontSize: 24,
-        fontWeight: '800',
+        fontFamily: FONTS.condensed,
+        fontSize: 32,
+        lineHeight: 34,
         color: colors.text,
-        marginTop: 8,
-        lineHeight: 29,
     },
     address: {
-        fontSize: 14,
+        fontFamily: FONTS.regular,
+        fontSize: 13,
+        lineHeight: 18,
         color: colors.textMuted,
-        marginTop: 4,
     },
-    heroScore: {
+    scoreWrap: {
         alignItems: 'center',
         gap: 4,
     },
-    heroScoreLabel: {
-        fontSize: 10,
-        fontFamily: MONO,
+    scoreLabel: {
+        fontFamily: FONTS.semibold,
+        fontSize: 9,
         letterSpacing: 1,
         color: colors.textMuted,
     },
-    body: {
-        paddingHorizontal: 16,
-        gap: 12,
-    },
-    card: {
+    trustCard: {
+        marginTop: 16,
+        padding: 14,
+        borderRadius: 22,
         backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 16,
-        padding: 16,
-    },
-    sectionLabel: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: colors.text,
-        marginBottom: 10,
-    },
-    factsGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        rowGap: 16,
-    },
-    factCell: {
-        width: '50%',
-    },
-    factLabel: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginBottom: 4,
-    },
-    factValue: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: colors.text,
     },
     trustHeader: {
         flexDirection: 'row',
@@ -644,29 +712,101 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         marginBottom: 8,
     },
     trustValue: {
+        fontFamily: FONTS.extraBold,
         fontSize: 22,
-        fontWeight: '700',
-        fontFamily: MONO,
+        fontVariant: ['tabular-nums'],
     },
     trustMax: {
+        fontFamily: FONTS.medium,
         fontSize: 13,
-        fontWeight: '400',
         color: colors.textMuted,
     },
     trustCaption: {
-        fontSize: 11,
-        color: colors.textMuted,
         marginTop: 8,
+        fontFamily: FONTS.regular,
+        fontSize: 12,
+        color: colors.textMuted,
     },
     freshnessRow: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        marginTop: 10,
+        marginTop: 8,
     },
     freshnessText: {
+        fontFamily: FONTS.regular,
         fontSize: 12,
         color: colors.textMuted,
+    },
+    actions: {
+        flexDirection: 'row',
+        gap: 10,
+        marginTop: 12,
+    },
+    routeBtn: {
+        flex: 1,
+        minHeight: 52,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        borderRadius: 18,
+        backgroundColor: colors.accent,
+    },
+    routeText: {
+        fontFamily: FONTS.bold,
+        fontSize: 15,
+        color: colors.onAccent,
+    },
+    saveBtn: {
+        minHeight: 52,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 7,
+        paddingHorizontal: 18,
+        borderRadius: 18,
+        backgroundColor: colors.card,
+    },
+    saveText: {
+        fontFamily: FONTS.semibold,
+        fontSize: 14,
+        color: colors.primary,
+    },
+    factsGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginTop: 16,
+    },
+    factCell: {
+        width: '47%',
+        flexGrow: 1,
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: colors.card,
+    },
+    factLabel: {
+        fontFamily: FONTS.medium,
+        fontSize: 11,
+        textTransform: 'uppercase',
+        letterSpacing: 0.7,
+        color: colors.textMuted,
+        marginBottom: 4,
+    },
+    factValue: {
+        fontFamily: FONTS.semibold,
+        fontSize: 14,
+        color: colors.text,
+    },
+    section: {
+        marginTop: 16,
+    },
+    sectionLabel: {
+        fontFamily: FONTS.bold,
+        fontSize: 14,
+        color: colors.text,
+        marginBottom: 10,
     },
     amenityGrid: {
         flexDirection: 'row',
@@ -674,24 +814,24 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         gap: 8,
     },
     amenityCell: {
-        width: '48%',
+        width: '47%',
         flexGrow: 1,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        backgroundColor: colors.background,
-        borderRadius: 12,
+        backgroundColor: colors.card,
+        borderRadius: 16,
         paddingHorizontal: 12,
-        paddingVertical: 10,
+        paddingVertical: 11,
     },
     amenityText: {
+        fontFamily: FONTS.medium,
         fontSize: 12,
-        fontWeight: '500',
         color: colors.text,
     },
     voteRow: {
         flexDirection: 'row',
-        gap: 12,
+        gap: 10,
     },
     voteBtn: {
         flex: 1,
@@ -699,111 +839,101 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
-        paddingVertical: 12,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.border,
+        paddingVertical: 13,
+        borderRadius: 18,
+        backgroundColor: colors.card,
     },
     voteBtnUp: {
-        backgroundColor: PALETTE.emerald + '1A',
-        borderColor: PALETTE.emerald + '66',
+        backgroundColor: colors.successSoft,
     },
     voteBtnDown: {
-        backgroundColor: PALETTE.red + '1A',
-        borderColor: PALETTE.red + '66',
+        backgroundColor: colors.dangerSoft,
     },
     votePressed: {
         opacity: 0.7,
         transform: [{ scale: 0.98 }],
     },
     voteText: {
+        fontFamily: FONTS.semibold,
         fontSize: 13,
-        fontWeight: '600',
         color: colors.textMuted,
     },
     authHint: {
+        fontFamily: FONTS.regular,
         fontSize: 11,
         color: colors.textMuted,
         marginTop: 10,
         textAlign: 'center',
     },
     undoHint: {
+        fontFamily: FONTS.medium,
         fontSize: 11,
         color: colors.primary,
         marginTop: 10,
         textAlign: 'center',
     },
     ownerVoteHint: {
+        fontFamily: FONTS.regular,
         fontSize: 12,
         color: colors.textMuted,
         textAlign: 'center',
     },
-    pressed: {
-        opacity: 0.85,
-        transform: [{ scale: 0.99 }],
+    locationCard: {
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: colors.card,
+        gap: 4,
     },
-    coords: {
-        fontSize: 12,
-        fontFamily: MONO,
-        color: colors.textMuted,
-    },
-    submittedBy: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginTop: 4,
-    },
-    availabilityNote: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginTop: 8,
-        fontStyle: 'italic',
-    },
-    mapCard: {
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: colors.border,
-        overflow: 'hidden',
-    },
-    mapPreview: {
-        height: 160,
-    },
-    routeBtn: {
+    locationRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        paddingVertical: 14,
-        borderRadius: 16,
-        backgroundColor: colors.primary,
+        gap: 7,
     },
-    routeText: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: colors.white,
+    coords: {
+        fontFamily: FONTS.medium,
+        fontSize: 12,
+        color: colors.text,
+    },
+    submittedBy: {
+        fontFamily: FONTS.regular,
+        fontSize: 12,
+        color: colors.textMuted,
+        marginLeft: 23,
+    },
+    availabilityNote: {
+        fontFamily: FONTS.regular,
+        fontSize: 12,
+        color: colors.textMuted,
+        marginLeft: 23,
     },
     suggestBtn: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        paddingVertical: 12,
+        gap: 9,
+        minHeight: 52,
+        paddingHorizontal: 16,
+        marginTop: 16,
+        borderRadius: 18,
+        backgroundColor: colors.primarySoft,
     },
     suggestText: {
+        flex: 1,
+        fontFamily: FONTS.semibold,
         fontSize: 13,
-        fontWeight: '500',
         color: colors.primary,
     },
     primaryButton: {
-        flex: 1,
+        minHeight: 50,
         alignItems: 'center',
-        paddingVertical: 12,
-        borderRadius: 10,
-        backgroundColor: colors.primary,
+        justifyContent: 'center',
+        paddingHorizontal: 22,
+        borderRadius: 16,
+        backgroundColor: colors.accent,
     },
     primaryButtonText: {
+        fontFamily: FONTS.bold,
         fontSize: 14,
-        fontWeight: '600',
-        color: colors.white,
+        color: colors.onAccent,
     },
     disabled: {
         opacity: 0.5,
@@ -814,44 +944,50 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         justifyContent: 'flex-end',
     },
     modalCard: {
-        backgroundColor: colors.card,
-        borderTopLeftRadius: 20,
-        borderTopRightRadius: 20,
-        padding: 20,
+        backgroundColor: colors.background,
+        borderTopLeftRadius: 32,
+        borderTopRightRadius: 32,
+        paddingHorizontal: 20,
+        paddingTop: 10,
         gap: 12,
     },
     modalTitle: {
-        fontSize: 17,
-        fontWeight: '700',
+        fontFamily: FONTS.bold,
+        fontSize: 18,
+        lineHeight: 23,
         color: colors.text,
     },
     modalInput: {
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 10,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
+        borderRadius: 16,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        fontFamily: FONTS.regular,
         fontSize: 15,
         color: colors.text,
-        backgroundColor: colors.background,
-        minHeight: 70,
+        backgroundColor: colors.card,
+        minHeight: 84,
         textAlignVertical: 'top',
     },
     modalActions: {
         flexDirection: 'row',
         gap: 10,
+        marginTop: 2,
     },
     modalCancel: {
         flex: 1,
+        minHeight: 50,
         alignItems: 'center',
-        paddingVertical: 12,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: colors.border,
+        justifyContent: 'center',
+        borderRadius: 16,
+        backgroundColor: colors.card,
     },
     modalCancelText: {
+        fontFamily: FONTS.semibold,
         fontSize: 14,
-        fontWeight: '600',
         color: colors.text,
+    },
+    pressed: {
+        opacity: 0.85,
+        transform: [{ scale: 0.99 }],
     },
 });

@@ -13,7 +13,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
+import { FONTS, softShadow } from '../theme/design';
 import type { ThemeColors } from '../theme/colors';
+import { BrandPill } from './BrandTile';
 
 const STORAGE_KEY = 'parqi.onboarding_done';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -85,15 +87,17 @@ export function Onboarding({ onDone }: OnboardingProps) {
 
     return (
         <Animated.View style={[styles.overlay, { opacity: fade, paddingTop: insets.top }]}>
-            {/* Saltar */}
-            <Pressable
-                style={({ pressed }) => [styles.skip, { top: insets.top + 12 }, pressed && styles.pressed]}
-                onPress={finish}
-                accessibilityLabel="Saltar introdução"
-                hitSlop={10}
-            >
-                <Text style={styles.skipText}>Saltar</Text>
-            </Pressable>
+            <View style={[styles.topBar, { top: insets.top + 10 }]} pointerEvents="box-none">
+                <BrandPill size={40} />
+                <Pressable
+                    style={({ pressed }) => [styles.skip, pressed && styles.pressed]}
+                    onPress={finish}
+                    accessibilityLabel="Saltar introdução"
+                    hitSlop={10}
+                >
+                    <Text style={styles.skipText}>Saltar</Text>
+                </Pressable>
+            </View>
 
             <FlatList
                 ref={listRef}
@@ -114,18 +118,28 @@ export function Onboarding({ onDone }: OnboardingProps) {
                     }) : 0;
                     return (
                         <View style={[styles.slide, { width: SCREEN_WIDTH }]}>
-                            <Animated.View style={[styles.iconCircle, { transform: [{ translateY }] }]}>
-                                <Ionicons name={item.icon} size={36} color={colors.primary} />
+                            <Animated.View
+                                style={[
+                                    styles.iconCircle,
+                                    softShadow(colors.shadow, 'raised'),
+                                    { transform: [{ translateY }] },
+                                ]}
+                            >
+                                <Ionicons name={item.icon} size={38} color={colors.primary} />
                             </Animated.View>
-                            <Animated.Text style={[styles.title, { transform: [{ translateY }] }]}>{item.title}</Animated.Text>
-                            <Animated.Text style={[styles.desc, { transform: [{ translateY }] }]}>{item.description}</Animated.Text>
+                            <Animated.Text style={[styles.title, { transform: [{ translateY }] }]}>
+                                {item.title}
+                            </Animated.Text>
+                            <Animated.Text style={[styles.desc, { transform: [{ translateY }] }]}>
+                                {item.description}
+                            </Animated.Text>
                         </View>
                     );
                 }}
             />
 
             {/* Dots + CTA */}
-            <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
+            <View style={[styles.footer, { paddingBottom: insets.bottom + 28 }]}>
                 <View style={styles.dots}>
                     {STEPS.map((_, i) => (
                         <View
@@ -137,27 +151,26 @@ export function Onboarding({ onDone }: OnboardingProps) {
 
                 {current < STEPS.length - 1 ? (
                     <Pressable
-                        style={({ pressed }) => [
-                            styles.nextBtn,
-                            { backgroundColor: colors.primary },
-                            pressed && styles.pressed,
-                        ]}
+                        style={({ pressed }) => [styles.nextBtn, pressed && styles.pressed]}
                         onPress={() => goTo(current + 1)}
                         accessibilityLabel="Próximo passo"
                     >
                         <Text style={styles.nextText}>Seguinte</Text>
+                        <Ionicons name="arrow-forward" size={18} color={colors.onPrimary} />
                     </Pressable>
                 ) : (
                     <Pressable
                         style={({ pressed }) => [
                             styles.nextBtn,
-                            { backgroundColor: colors.accent },
+                            styles.doneBtn,
+                            softShadow(colors.accent, 'raised'),
                             pressed && styles.pressed,
                         ]}
                         onPress={finish}
                         accessibilityLabel="Começar a usar o Parqi"
                     >
-                        <Text style={styles.doneText}>Começar</Text>
+                        <Text style={[styles.nextText, { color: colors.onAccent }]}>Começar</Text>
+                        <Ionicons name="sparkles" size={18} color={colors.onAccent} />
                     </Pressable>
                 )}
             </View>
@@ -172,20 +185,29 @@ const createStyles = (colors: ThemeColors) =>
             backgroundColor: colors.background,
             zIndex: 100,
         },
-        skip: {
+        topBar: {
             position: 'absolute',
+            left: 16,
             right: 16,
             zIndex: 10,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+        },
+        skip: {
             paddingVertical: 8,
-            paddingHorizontal: 12,
+            paddingHorizontal: 14,
+            borderRadius: 999,
+            backgroundColor: colors.card,
         },
         skipText: {
-            fontSize: 14,
+            fontFamily: FONTS.semibold,
+            fontSize: 13,
             color: colors.textMuted,
         },
         pressed: {
-            opacity: 0.85,
-            transform: [{ scale: 0.99 }],
+            opacity: 0.82,
+            transform: [{ scale: 0.98 }],
         },
         slide: {
             flex: 1,
@@ -195,32 +217,33 @@ const createStyles = (colors: ThemeColors) =>
             gap: 14,
         },
         iconCircle: {
-            width: 88,
-            height: 88,
-            borderRadius: 24,
-            backgroundColor: colors.primary + '20',
-            borderWidth: 1.5,
-            borderColor: colors.primary + '30',
+            width: 96,
+            height: 96,
+            borderRadius: 30,
+            backgroundColor: colors.primarySoft,
             alignItems: 'center',
             justifyContent: 'center',
-            marginBottom: 8,
+            marginBottom: 12,
         },
         title: {
-            fontSize: 22,
-            fontWeight: '700',
+            fontFamily: FONTS.condensed,
+            fontSize: 34,
+            lineHeight: 36,
             color: colors.text,
             textAlign: 'center',
+            letterSpacing: -0.3,
         },
         desc: {
-            fontSize: 14,
+            fontFamily: FONTS.regular,
+            fontSize: 15,
             color: colors.textMuted,
             textAlign: 'center',
-            lineHeight: 21,
-            maxWidth: 280,
+            lineHeight: 22,
+            maxWidth: 300,
         },
         footer: {
             alignItems: 'center',
-            gap: 20,
+            gap: 22,
         },
         dots: {
             flexDirection: 'row',
@@ -230,25 +253,28 @@ const createStyles = (colors: ThemeColors) =>
             width: 8,
             height: 8,
             borderRadius: 4,
-            backgroundColor: colors.border,
+            backgroundColor: colors.muted,
         },
         dotActive: {
             backgroundColor: colors.primary,
-            width: 20,
+            width: 24,
         },
         nextBtn: {
-            paddingHorizontal: 36,
-            paddingVertical: 14,
-            borderRadius: 14,
+            minHeight: 54,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            paddingHorizontal: 40,
+            borderRadius: 18,
+            backgroundColor: colors.primary,
+        },
+        doneBtn: {
+            backgroundColor: colors.accent,
         },
         nextText: {
-            color: colors.white,
-            fontWeight: '700',
+            fontFamily: FONTS.bold,
             fontSize: 15,
-        },
-        doneText: {
-            color: colors.onAccent,
-            fontWeight: '700',
-            fontSize: 15,
+            color: colors.onPrimary,
         },
     });

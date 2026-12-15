@@ -1,9 +1,9 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { alpha10, TYPE_DESIGN, themedText } from '../theme/design';
+import { alpha10, FONTS, TYPE_DESIGN, themedText } from '../theme/design';
 import { useTheme } from '../context/ThemeContext';
 import type { ParkingType } from '../types/parking';
 
-/** Chip de tipo do design v2: texto semibold sobre fundo translúcido da cor, pill. */
+/** Chip de tipo: texto semibold sobre fundo tonal da cor, em cápsula. */
 export function TypeChip({ type }: Readonly<{ type: ParkingType }>) {
     const { resolvedScheme } = useTheme();
     const meta = TYPE_DESIGN[type];
@@ -18,12 +18,12 @@ export function TypeChip({ type }: Readonly<{ type: ParkingType }>) {
 const styles = StyleSheet.create({
     chip: {
         paddingHorizontal: 10,
-        paddingVertical: 4,
+        paddingVertical: 5,
         borderRadius: 999,
         alignSelf: 'flex-start',
     },
     text: {
+        fontFamily: FONTS.semibold,
         fontSize: 11,
-        fontWeight: '600',
     },
 });

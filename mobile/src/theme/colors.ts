@@ -1,49 +1,77 @@
 /**
- * Tema Parqi v2 (design_example_v2/src/styles/theme.css):
- * claro = azul #0647AC sobre fundos neutros #f5f5f7; escuro = laranja #FF6900 sobre #111111.
+ * Tema Parqi — "Direção Fluida".
+ *
+ * Claro: azul de marca #0647AC sobre neutros frios (#F2F4F7), cartões sem
+ * borda, superfícies tonais e sombras suaves.
+ * Escuro: laranja #FF6900 como cor de ação sobre #0B0D10, com superfícies
+ * elevadas em #15181D / #1D2128. Texto sobre laranja é sempre tinta #111111
+ * (contraste AA); sobre azul de marca é branco.
  */
 
 export const LIGHT = {
     primary: '#0647AC',
-    // Barras/headers: azul da marca
-    bar: '#0647AC',
-    // Card hero: tom mais profundo da família — destaca-se sem gritar
-    heroBg: '#053A8C',
+    primaryDeep: '#053A8C',
+    /** Fundo tonal azul (cápsulas ativas, tiles de ícone). */
+    primarySoft: '#EAF0FB',
     accent: '#FF6900',
-    // Texto/ícones sobre laranja: branco, como no design (primary-foreground)
-    onAccent: '#FFFFFF',
+    /** Fundo tonal laranja (destaques, tiles de conquistas). */
+    accentSoft: '#FFF1E6',
+    /** Texto/ícones sobre a cor primária (azul no claro, laranja no escuro). */
+    onPrimary: '#FFFFFF',
+    /** Texto/ícones sobre laranja: tinta, para contraste AA. */
+    onAccent: '#111111',
     white: '#FFFFFF',
-    background: '#F5F5F7',
+    background: '#F2F4F7',
     card: '#FFFFFF',
-    // v2 muted: fundo de superfícies subtis (toggle, chips inativos)
-    muted: '#EBEBED',
+    /** Superfície subtil dentro de cartões (factos, inputs, chips). */
+    surfaceMuted: '#F5F6F8',
+    muted: '#E9EDF3',
     text: '#111111',
-    textMuted: '#8A8A8E',
-    // rgba(0,0,0,0.08) do design achatado sobre o fundo
-    border: '#E3E3E6',
-    success: '#059669',
-    danger: '#E5303A',
+    textMuted: '#667085',
+    border: '#E4E8EF',
+    success: '#146C43',
+    successSoft: '#EAF4EE',
+    warning: '#B45309',
+    warningSoft: '#FFF4E5',
+    danger: '#B42318',
+    dangerSoft: '#FDECEC',
+    /** Cor das sombras (a opacidade varia por elevação). */
+    shadow: '#0F172A',
+    /** Cartão de identidade azul (perfil). */
+    heroBg: '#0647AC',
+    heroDeep: '#053A8C',
+    /** Cabeçalho de ecrãs empilhados. */
+    bar: '#F2F4F7',
+    onBar: '#111111',
 } as const;
 
 export const DARK: ThemeColors = {
-    // No escuro a marca vira laranja, como no design
     primary: '#FF6900',
-    // Barras no escuro: superfície (card) com texto claro
-    bar: '#1C1C1E',
-    // Card hero no escuro: um nível acima do card para se destacar do fundo
-    heroBg: '#1C1C1E',
+    primaryDeep: '#CC5400',
+    primarySoft: '#2B1C10',
     accent: '#FF6900',
-    onAccent: '#FFFFFF',
+    accentSoft: '#2B1C10',
+    onPrimary: '#111111',
+    onAccent: '#111111',
     white: '#FFFFFF',
-    background: '#111111',
-    card: '#1C1C1E',
-    muted: '#242426',
-    text: '#F0EDE8',
-    textMuted: '#878785',
-    // rgba(255,255,255,0.08) do design achatado sobre o fundo
-    border: '#2A2A2C',
+    background: '#0B0D10',
+    card: '#15181D',
+    surfaceMuted: '#1D2128',
+    muted: '#1D2128',
+    text: '#F4F1EC',
+    textMuted: '#9BA3AF',
+    border: '#262B33',
     success: '#34D399',
-    danger: '#EF4444',
+    successSoft: '#10261C',
+    warning: '#FBBF24',
+    warningSoft: '#2A2114',
+    danger: '#F87171',
+    dangerSoft: '#2D1717',
+    shadow: '#000000',
+    heroBg: '#0647AC',
+    heroDeep: '#053A8C',
+    bar: '#0B0D10',
+    onBar: '#F4F1EC',
 };
 
 export type ThemeColors = { -readonly [K in keyof typeof LIGHT]: string };

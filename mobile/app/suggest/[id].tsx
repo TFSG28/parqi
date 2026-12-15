@@ -19,6 +19,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useTheme } from '../../src/context/ThemeContext';
 import { ApiError, parkingApi, type SuggestInput } from '../../src/lib/api';
 import { CAPACITY_LABELS, TYPE_META } from '../../src/lib/geo';
+import { FONTS, softShadow } from '../../src/theme/design';
 import type { ThemeColors } from '../../src/theme/colors';
 import type { CapacityRange, ParkingSpot, ParkingType } from '../../src/types/parking';
 
@@ -243,7 +244,7 @@ export default function SuggestScreen() {
                             <Switch
                                 value={details[field.key]}
                                 onValueChange={(value) => setDetails((current) => ({ ...current, [field.key]: value }))}
-                                trackColor={{ true: colors.primary }}
+                                trackColor={{ false: colors.muted, true: colors.primary }}
                             />
                         </View>
                     ))}
@@ -304,9 +305,10 @@ const createStyles = (colors: ThemeColors) =>
             flex: 1,
         },
         content: {
-            padding: 16,
-            gap: 8,
+            paddingHorizontal: 20,
+            paddingTop: 14,
             paddingBottom: 40,
+            gap: 8,
         },
         center: {
             flex: 1,
@@ -314,34 +316,39 @@ const createStyles = (colors: ThemeColors) =>
             justifyContent: 'center',
         },
         notFound: {
+            fontFamily: FONTS.regular,
             fontSize: 14,
             color: colors.textMuted,
         },
         notFoundLink: {
             marginTop: 10,
+            fontFamily: FONTS.semibold,
             fontSize: 14,
-            fontWeight: '600',
             color: colors.primary,
         },
         intro: {
+            fontFamily: FONTS.regular,
             fontSize: 14,
             color: colors.textMuted,
-            lineHeight: 20,
+            lineHeight: 21,
             marginBottom: 4,
         },
         label: {
-            fontSize: 13,
-            fontWeight: '600',
-            color: colors.text,
-            marginTop: 10,
+            fontFamily: FONTS.semibold,
+            fontSize: 11,
+            letterSpacing: 0.8,
+            textTransform: 'uppercase',
+            color: colors.textMuted,
+            marginTop: 14,
         },
         input: {
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 12,
-            padding: 12,
+            borderRadius: 18,
+            paddingHorizontal: 16,
+            paddingVertical: 14,
             backgroundColor: colors.card,
             color: colors.text,
+            fontFamily: FONTS.medium,
+            fontSize: 15,
             marginTop: 4,
         },
         textArea: {
@@ -362,14 +369,13 @@ const createStyles = (colors: ThemeColors) =>
         },
         detailsCard: {
             backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 16,
-            padding: 12,
+            borderRadius: 20,
+            paddingHorizontal: 16,
+            paddingVertical: 8,
             marginTop: 4,
-            gap: 2,
         },
         detailLabel: {
+            fontFamily: FONTS.medium,
             fontSize: 14,
             color: colors.text,
         },
@@ -379,13 +385,14 @@ const createStyles = (colors: ThemeColors) =>
             justifyContent: 'center',
             gap: 8,
             backgroundColor: colors.accent,
-            borderRadius: 14,
-            paddingVertical: 14,
+            borderRadius: 18,
+            minHeight: 54,
             marginTop: 20,
+            ...softShadow(colors.accent, 'raised'),
         },
         submitText: {
             color: colors.onAccent,
-            fontWeight: '700',
+            fontFamily: FONTS.bold,
             fontSize: 15,
         },
         buttonDisabled: {

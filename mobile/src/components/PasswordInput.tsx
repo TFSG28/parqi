@@ -8,23 +8,34 @@ import {
     type TextInputProps,
 } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
+import { FONTS } from '../theme/design';
 import type { ThemeColors } from '../theme/colors';
 
 /**
- * Campo de palavra-passe com toggle de visibilidade (olho), com o mesmo
- * aspeto dos restantes inputs da app. Usado no login e na recuperação.
+ * Campo de palavra-passe com toggle de visibilidade (olho), no mesmo
+ * estilo fluido dos restantes inputs: superfície tonal, sem borda visível
+ * e realce primário quando focado.
  */
 export function PasswordInput(props: Readonly<TextInputProps>) {
     const { colors } = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
     const [visible, setVisible] = useState(false);
+    const [focused, setFocused] = useState(false);
 
     return (
-        <View style={styles.wrap}>
+        <View style={[styles.wrap, focused && styles.wrapFocused]}>
             <TextInput
                 {...props}
                 secureTextEntry={!visible}
                 placeholderTextColor={colors.textMuted}
+                onFocus={(event) => {
+                    setFocused(true);
+                    props.onFocus?.(event);
+                }}
+                onBlur={(event) => {
+                    setFocused(false);
+                    props.onBlur?.(event);
+                }}
                 style={[styles.input, props.style]}
             />
             <Pressable
@@ -36,7 +47,7 @@ export function PasswordInput(props: Readonly<TextInputProps>) {
             >
                 <Ionicons
                     name={visible ? 'eye-off-outline' : 'eye-outline'}
-                    size={18}
+                    size={19}
                     color={colors.textMuted}
                 />
             </Pressable>
@@ -48,23 +59,30 @@ const createStyles = (colors: ThemeColors) =>
     StyleSheet.create({
         wrap: {
             marginTop: 4,
+            borderRadius: 18,
+            backgroundColor: colors.surfaceMuted,
+            borderWidth: 1.5,
+            borderColor: 'transparent',
+        },
+        wrapFocused: {
+            borderColor: colors.primary,
         },
         input: {
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 12,
-            padding: 12,
-            paddingRight: 44,
-            backgroundColor: colors.card,
+            borderRadius: 18,
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            paddingRight: 48,
+            fontFamily: FONTS.medium,
+            fontSize: 15,
             color: colors.text,
         },
         eye: {
             position: 'absolute',
-            right: 6,
+            right: 8,
             top: 0,
             bottom: 0,
             justifyContent: 'center',
-            paddingHorizontal: 6,
+            paddingHorizontal: 8,
         },
         pressed: {
             opacity: 0.6,

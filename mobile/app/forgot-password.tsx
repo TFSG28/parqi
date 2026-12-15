@@ -11,10 +11,12 @@ import {
     StyleSheet,
     Text,
     TextInput,
+    View,
 } from 'react-native';
 import { PasswordInput } from '../src/components/PasswordInput';
 import { useTheme } from '../src/context/ThemeContext';
 import { ApiError, authApi } from '../src/lib/api';
+import { FONTS, softShadow } from '../src/theme/design';
 import type { ThemeColors } from '../src/theme/colors';
 
 type Step = 'email' | 'code';
@@ -104,7 +106,11 @@ export default function ForgotPasswordScreen() {
             style={styles.flex}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-            <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+            <ScrollView
+                style={styles.container}
+                contentContainerStyle={styles.content}
+                keyboardShouldPersistTaps="handled"
+            >
                 <Text style={styles.title}>Recuperar palavra-passe</Text>
 
                 {step === 'email' ? (
@@ -125,10 +131,15 @@ export default function ForgotPasswordScreen() {
                             keyboardType="email-address"
                             autoComplete="email"
                         />
-                        {error && <Text style={styles.error}>{error}</Text>}
+                        {error && (
+                            <View style={styles.errorBox} accessibilityRole="alert">
+                                <Text style={styles.error}>{error}</Text>
+                            </View>
+                        )}
                         <Pressable
                             style={({ pressed }) => [
                                 styles.submit,
+                                softShadow(colors.accent, 'raised'),
                                 busy && styles.disabled,
                                 pressed && !busy && styles.pressed,
                             ]}
@@ -136,7 +147,7 @@ export default function ForgotPasswordScreen() {
                             disabled={busy}
                         >
                             {busy ? (
-                                <ActivityIndicator color={colors.white} />
+                                <ActivityIndicator color={colors.onAccent} />
                             ) : (
                                 <Text style={styles.submitText}>Enviar código</Text>
                             )}
@@ -165,10 +176,15 @@ export default function ForgotPasswordScreen() {
                             placeholder="••••••••"
                             autoComplete="new-password"
                         />
-                        {error && <Text style={styles.error}>{error}</Text>}
+                        {error && (
+                            <View style={styles.errorBox} accessibilityRole="alert">
+                                <Text style={styles.error}>{error}</Text>
+                            </View>
+                        )}
                         <Pressable
                             style={({ pressed }) => [
                                 styles.submit,
+                                softShadow(colors.accent, 'raised'),
                                 busy && styles.disabled,
                                 pressed && !busy && styles.pressed,
                             ]}
@@ -176,7 +192,7 @@ export default function ForgotPasswordScreen() {
                             disabled={busy}
                         >
                             {busy ? (
-                                <ActivityIndicator color={colors.white} />
+                                <ActivityIndicator color={colors.onAccent} />
                             ) : (
                                 <Text style={styles.submitText}>Alterar palavra-passe</Text>
                             )}
@@ -212,69 +228,83 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         flex: 1,
     },
     content: {
-        padding: 24,
-        gap: 6,
+        paddingHorizontal: 20,
+        paddingTop: 16,
+        paddingBottom: 32,
     },
     title: {
-        fontSize: 22,
-        fontWeight: '800',
+        fontFamily: FONTS.condensed,
+        fontSize: 34,
+        lineHeight: 36,
         color: colors.text,
-        marginTop: 16,
+        marginBottom: 8,
     },
     subtitle: {
+        marginTop: 4,
+        marginBottom: 12,
+        fontFamily: FONTS.regular,
         fontSize: 14,
+        lineHeight: 21,
         color: colors.textMuted,
-        lineHeight: 20,
-        marginBottom: 10,
     },
     email: {
-        fontWeight: '700',
+        fontFamily: FONTS.semibold,
         color: colors.text,
     },
     label: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: colors.text,
-        marginTop: 10,
+        marginTop: 14,
+        marginBottom: 6,
+        fontFamily: FONTS.semibold,
+        fontSize: 12,
+        letterSpacing: 0.4,
+        color: colors.textMuted,
     },
     input: {
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 12,
-        padding: 12,
+        borderRadius: 18,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
         backgroundColor: colors.card,
+        fontFamily: FONTS.medium,
+        fontSize: 15,
         color: colors.text,
-        marginTop: 4,
+    },
+    errorBox: {
+        marginTop: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: 14,
+        backgroundColor: colors.dangerSoft,
     },
     error: {
-        color: colors.danger,
+        fontFamily: FONTS.medium,
         fontSize: 13,
-        marginTop: 8,
+        color: colors.danger,
     },
     submit: {
-        backgroundColor: colors.primary,
-        borderRadius: 14,
-        paddingVertical: 14,
+        minHeight: 54,
+        borderRadius: 18,
+        backgroundColor: colors.accent,
         alignItems: 'center',
-        marginTop: 20,
+        justifyContent: 'center',
+        marginTop: 22,
     },
     submitText: {
-        color: colors.white,
-        fontWeight: '700',
+        fontFamily: FONTS.bold,
         fontSize: 15,
+        color: colors.onAccent,
     },
     resend: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 6,
-        marginTop: 16,
+        marginTop: 18,
         paddingVertical: 8,
     },
     resendText: {
-        color: colors.primary,
-        fontWeight: '600',
+        fontFamily: FONTS.semibold,
         fontSize: 13,
+        color: colors.primary,
     },
     resendDisabled: {
         color: colors.textMuted,

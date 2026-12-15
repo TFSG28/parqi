@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
     ActivityIndicator,
     FlatList,
@@ -14,6 +15,8 @@ import {
     Text,
     View,
 } from 'react-native';
+import { BrandTile } from '../../src/components/BrandTile';
+import { Chip } from '../../src/components/Chip';
 import { Onboarding } from '../../src/components/Onboarding';
 import { ScoreBadge } from '../../src/components/ScoreBadge';
 import { SearchBar } from '../../src/components/SearchBar';
@@ -24,7 +27,7 @@ import { parkingApi } from '../../src/lib/api';
 import { useTheme } from '../../src/context/ThemeContext';
 import { directionsUrl, regionToBbox, type Region } from '../../src/lib/geo';
 import { distanceLabel, freshnessLabel, isStale, rankParkingSpots, readParkingCache, trustMessage, writeParkingCache } from '../../src/lib/parking';
-import { AMENITY_DESIGN, MONO, TYPE_COLOR } from '../../src/theme/design';
+import { AMENITY_DESIGN, FONTS, softShadow } from '../../src/theme/design';
 import type { ThemeColors } from '../../src/theme/colors';
 import type { ParkingSpot } from '../../src/types/parking';
 
@@ -53,7 +56,7 @@ const SORTS: { id: SortBy; label: string }[] = [
 function priceLabel(isFree: boolean | null): string {
     if (isFree === true) return 'Gratuito';
     if (isFree === false) return 'Pago';
-    return '—';
+    return 'Tarifa não indicada';
 }
 
 function ListSeparator() {
@@ -62,7 +65,9 @@ function ListSeparator() {
 
 export default function DiscoverScreen() {
     const { colors } = useTheme();
-    const styles = useMemo(() => createStyles(colors), [colors]);
+    const insets = useSafeAreaInsets();
+    const navBottom = 66 + Math.max(insets.bottom, 10) + 12;
+    const styles = useMemo(() => createStyles(colors, navBottom), [colors, navBottom]);
     const lastBbox = useRef(regionToBbox(DEFAULT_REGION));
 
     const [spots, setSpots] = useState<ParkingSpot[]>([]);
@@ -200,10 +205,32 @@ export default function DiscoverScreen() {
             <FlatList
                 data={isFirstLoad ? [] : visible}
                 keyExtractor={(item) => item.id}
-                contentContainerStyle={styles.listContent}
+                contentContainerStyle={[styles.listContent, { paddingBottom: navBottom + 12 }]}
                 ItemSeparatorComponent={ListSeparator}
                 ListHeaderComponent={
                     <View style={styles.listHeader}>
+                        <View style={styles.headingRow}>
+                            <View style={styles.headingCopy}>
+                                <Text style={styles.heading}>Perto de ti</Text>
+                                <Text style={styles.headingSub}>
+                                    {isFirstLoad
+                                        ? 'A procurar lugares na tua zona…'
+                                        : `${visible.length} ${visible.length === 1 ? 'lugar encontrado' : 'lugares encontrados'}`}
+                                </Text>
+                            </View>
+                            {hasActiveFilters && (
+                                <Pressable
+                                    style={({ pressed }) => [styles.clearPill, pressed && styles.pressed]}
+                                    onPress={clearFilters}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Limpar filtros"
+                                    hitSlop={8}
+                                >
+                                    <Text style={styles.clearPillText}>Limpar</Text>
+                                </Pressable>
+                            )}
+                        </View>
+
                         <SearchBar
                             value={search}
                             onChangeText={setSearch}
@@ -214,45 +241,23 @@ export default function DiscoverScreen() {
                             showsHorizontalScrollIndicator={false}
                             contentContainerStyle={styles.chips}
                         >
-                            {STATUS_FILTERS.map((f) => {
-                                const active = statusFilter === f.id;
-                                return (
-                                    <Pressable
-                                        key={f.id}
-                                        onPress={() => setStatusFilter(f.id)}
-                                        hitSlop={8}
-                                        style={({ pressed }) => [
-                                            styles.filterChip,
-                                            active && styles.filterChipActive,
-                                            pressed && styles.pressed,
-                                        ]}
-                                    >
-                                        <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                                            {f.label}
-                                        </Text>
-                                    </Pressable>
-                                );
-                            })}
+                            {STATUS_FILTERS.map((f) => (
+                                <Chip
+                                    key={f.id}
+                                    label={f.label}
+                                    selected={statusFilter === f.id}
+                                    onPress={() => setStatusFilter(f.id)}
+                                />
+                            ))}
                             <View style={styles.sortDivider} />
-                            {SORTS.map((s) => {
-                                const active = sortBy === s.id;
-                                return (
-                                    <Pressable
-                                        key={s.id}
-                                        onPress={() => setSortBy(s.id)}
-                                        hitSlop={8}
-                                        style={({ pressed }) => [
-                                            styles.filterChip,
-                                            active && styles.filterChipActive,
-                                            pressed && styles.pressed,
-                                        ]}
-                                    >
-                                        <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                                            {s.label}
-                                        </Text>
-                                    </Pressable>
-                                );
-                            })}
+                            {SORTS.map((s) => (
+                                <Chip
+                                    key={s.id}
+                                    label={s.label}
+                                    selected={sortBy === s.id}
+                                    onPress={() => setSortBy(s.id)}
+                                />
+                            ))}
                         </ScrollView>
                     </View>
                 }
@@ -265,16 +270,19 @@ export default function DiscoverScreen() {
                 }
                 renderItem={({ item: spot }) => {
                     const amenities = AMENITY_DESIGN.filter((a) => spot[a.key] === true);
-                    const typeColor = TYPE_COLOR[spot.parkingType];
                     return (
                         <Pressable
-                            style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+                            style={({ pressed }) => [
+                                styles.card,
+                                softShadow(colors.shadow, 'card'),
+                                pressed && styles.cardPressed,
+                            ]}
                             onPress={() => router.push(`/parking/${spot.id}`)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Ver detalhes de ${spot.name}`}
                         >
                             <View style={styles.cardTop}>
-                                <View style={[styles.typeDot, { backgroundColor: typeColor + '18' }]}>
-                                    <Ionicons name="location" size={16} color={typeColor} />
-                                </View>
+                                <BrandTile size={48} />
                                 <View style={styles.cardTitleWrap}>
                                     <Text style={styles.cardName} numberOfLines={2}>{spot.name}</Text>
                                     {spot.description ? (
@@ -287,14 +295,13 @@ export default function DiscoverScreen() {
                             <View style={styles.metaRow}>
                                 <StatusBadge status={spot.status} />
                                 <TypeChip type={spot.parkingType} />
-                                <Text
-                                    style={[styles.price, spot.isFree && { color: colors.primary }]}
-                                >
+                                <Text style={[styles.price, spot.isFree && { color: colors.primary }]}>
                                     {priceLabel(spot.isFree)}
                                 </Text>
                             </View>
+
                             <View style={styles.infoRow}>
-                                <Text style={styles.infoText}>
+                                <Text style={styles.infoStrong}>
                                     {distanceLabel(spot, userLocation) ?? 'Distância indisponível'}
                                 </Text>
                                 <Text style={[styles.infoText, isStale(spot.updatedAt) && styles.infoTextStale]}>
@@ -309,16 +316,17 @@ export default function DiscoverScreen() {
                                 {amenities.length > 0 ? (
                                     <View style={styles.amenities}>
                                         {amenities.map((a) => (
-                                            <Ionicons
-                                                key={a.key}
-                                                name={a.icon}
-                                                size={14}
-                                                color={colors.textMuted}
-                                                accessibilityLabel={a.label}
-                                            />
+                                            <View key={a.key} style={styles.amenityIcon}>
+                                                <Ionicons
+                                                    name={a.icon}
+                                                    size={15}
+                                                    color={colors.textMuted}
+                                                    accessibilityLabel={a.label}
+                                                />
+                                            </View>
                                         ))}
                                     </View>
-                                ) : <View />}
+                                ) : <View style={styles.amenities} />}
                                 <Pressable
                                     style={({ pressed }) => [styles.routeButton, pressed && styles.pressed]}
                                     onPress={(event) => {
@@ -332,6 +340,9 @@ export default function DiscoverScreen() {
                                     <Ionicons name="navigate" size={15} color={colors.primary} />
                                     <Text style={styles.routeButtonText}>Rota</Text>
                                 </Pressable>
+                                <View style={styles.chevron}>
+                                    <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+                                </View>
                             </View>
                         </Pressable>
                     );
@@ -343,10 +354,14 @@ export default function DiscoverScreen() {
                         </View>
                     ) : (
                         <View style={styles.emptyWrap}>
-                            <Text style={styles.emptyText}>Nenhum estacionamento corresponde à pesquisa.</Text>
-                            {!hasActiveFilters && (
-                                <Text style={styles.emptyHint}>Experimenta outro nome ou zona.</Text>
-                            )}
+                            <View style={styles.emptyIcon}>
+                                <Ionicons name="search-outline" size={26} color={colors.primary} />
+                            </View>
+                            <Text style={styles.emptyTitle}>Nada por aqui</Text>
+                            <Text style={styles.emptyText}>
+                                Nenhum estacionamento corresponde à pesquisa.
+                            </Text>
+                            <Text style={styles.emptyHint}>Experimenta outro nome ou zona.</Text>
                             {hasActiveFilters && (
                                 <Pressable
                                     style={({ pressed }) => [styles.emptyAction, pressed && styles.pressed]}
@@ -369,7 +384,7 @@ export default function DiscoverScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Sem ligação ao servidor. Tentar de novo"
                 >
-                    <Ionicons name={showingCachedData ? "time-outline" : "cloud-offline"} size={18} color={colors.white} />
+                    <Ionicons name={showingCachedData ? 'time-outline' : 'cloud-offline'} size={18} color={colors.card} />
                     <Text style={styles.errorPillText}>
                         {showingCachedData ? 'A mostrar os últimos dados guardados. Toca para atualizar.' : 'Sem ligação ao servidor. Tenta de novo.'}
                     </Text>
@@ -379,7 +394,7 @@ export default function DiscoverScreen() {
     );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, navBottom: number) => StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: colors.background,
@@ -389,9 +404,44 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         justifyContent: 'center',
     },
     listHeader: {
-        paddingTop: 12,
-        paddingBottom: 12,
-        gap: 10,
+        paddingTop: 6,
+        paddingBottom: 14,
+        gap: 14,
+    },
+    headingRow: {
+        flexDirection: 'row',
+        alignItems: 'flex-end',
+        justifyContent: 'space-between',
+        gap: 12,
+        paddingHorizontal: 2,
+    },
+    headingCopy: {
+        flex: 1,
+        minWidth: 0,
+    },
+    heading: {
+        fontFamily: FONTS.condensed,
+        fontSize: 34,
+        lineHeight: 36,
+        letterSpacing: -0.2,
+        color: colors.text,
+    },
+    headingSub: {
+        marginTop: 2,
+        fontFamily: FONTS.regular,
+        fontSize: 13,
+        color: colors.textMuted,
+    },
+    clearPill: {
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 999,
+        backgroundColor: colors.primarySoft,
+    },
+    clearPillText: {
+        fontFamily: FONTS.semibold,
+        fontSize: 12,
+        color: colors.primary,
     },
     chips: {
         gap: 8,
@@ -399,163 +449,173 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     },
     sortDivider: {
         width: 1,
-        height: 18,
+        height: 22,
         backgroundColor: colors.border,
-        marginHorizontal: 2,
-    },
-    filterChip: {
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 999,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.card,
-    },
-    filterChipActive: {
-        backgroundColor: colors.primary,
-        borderColor: colors.primary,
-    },
-    filterChipText: {
-        fontSize: 12,
-        fontWeight: '600',
-        color: colors.textMuted,
-    },
-    filterChipTextActive: {
-        color: colors.white,
+        marginHorizontal: 4,
+        alignSelf: 'center',
     },
     listContent: {
         paddingHorizontal: 16,
-        paddingBottom: 16,
     },
     skeletons: {
         gap: 12,
     },
     card: {
         backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 16,
-        padding: 14,
+        borderRadius: 26,
+        padding: 16,
     },
     cardPressed: {
-        opacity: 0.85,
+        opacity: 0.88,
         transform: [{ scale: 0.99 }],
     },
     cardTop: {
         flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: 10,
-        marginBottom: 10,
-    },
-    typeDot: {
-        width: 40,
-        height: 40,
-        borderRadius: 12,
         alignItems: 'center',
-        justifyContent: 'center',
+        gap: 12,
     },
     cardTitleWrap: {
         flex: 1,
         minWidth: 0,
-        paddingRight: 4,
     },
     cardName: {
-        fontSize: 14,
-        fontWeight: '700',
+        fontFamily: FONTS.bold,
+        fontSize: 16,
         color: colors.text,
-        lineHeight: 18,
+        lineHeight: 21,
     },
     cardAddress: {
+        marginTop: 2,
+        fontFamily: FONTS.regular,
         fontSize: 12,
         color: colors.textMuted,
-        marginTop: 2,
     },
     metaRow: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
         flexWrap: 'wrap',
+        marginTop: 12,
     },
     price: {
         marginLeft: 'auto',
+        fontFamily: FONTS.semibold,
         fontSize: 12,
-        fontWeight: '600',
-        fontFamily: MONO,
         color: colors.textMuted,
     },
     infoRow: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        marginTop: 10,
         flexWrap: 'wrap',
+        marginTop: 10,
+    },
+    infoStrong: {
+        fontFamily: FONTS.semibold,
+        fontSize: 12,
+        color: colors.text,
     },
     infoText: {
+        fontFamily: FONTS.regular,
         fontSize: 11,
         color: colors.textMuted,
     },
     infoTextStale: {
-        color: colors.accent,
+        color: colors.warning,
     },
     cardFooter: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
         gap: 10,
-        marginTop: 10,
-        paddingTop: 10,
+        marginTop: 12,
+        paddingTop: 12,
         borderTopWidth: 1,
         borderTopColor: colors.border,
     },
     amenities: {
         flex: 1,
         flexDirection: 'row',
-        gap: 12,
+        gap: 6,
+    },
+    amenityIcon: {
+        width: 28,
+        height: 28,
+        borderRadius: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: colors.surfaceMuted,
     },
     routeButton: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 10,
-        backgroundColor: colors.primary + '12',
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 999,
+        backgroundColor: colors.primarySoft,
     },
     routeButtonText: {
+        fontFamily: FONTS.semibold,
         fontSize: 12,
-        fontWeight: '700',
         color: colors.primary,
     },
+    chevron: {
+        width: 30,
+        height: 30,
+        borderRadius: 15,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: colors.surfaceMuted,
+    },
     emptyWrap: {
-        paddingVertical: 48,
+        paddingVertical: 44,
+        paddingHorizontal: 24,
         alignItems: 'center',
     },
+    emptyIcon: {
+        width: 64,
+        height: 64,
+        borderRadius: 22,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: colors.primarySoft,
+        marginBottom: 14,
+    },
+    emptyTitle: {
+        fontFamily: FONTS.condensed,
+        fontSize: 26,
+        color: colors.text,
+    },
     emptyText: {
+        marginTop: 6,
+        fontFamily: FONTS.regular,
         fontSize: 14,
         color: colors.textMuted,
+        textAlign: 'center',
     },
     emptyHint: {
-        marginTop: 6,
+        marginTop: 4,
+        fontFamily: FONTS.regular,
         fontSize: 12,
         color: colors.textMuted,
+        textAlign: 'center',
     },
     emptyAction: {
-        marginTop: 14,
-        paddingHorizontal: 16,
-        paddingVertical: 8,
+        marginTop: 16,
+        paddingHorizontal: 18,
+        paddingVertical: 10,
         borderRadius: 999,
-        borderWidth: 1,
-        borderColor: colors.border,
         backgroundColor: colors.card,
+        ...softShadow(colors.shadow, 'card'),
     },
     emptyActionText: {
+        fontFamily: FONTS.semibold,
         fontSize: 13,
-        fontWeight: '600',
         color: colors.primary,
     },
     errorPill: {
         position: 'absolute',
-        bottom: 20,
+        bottom: navBottom,
         alignSelf: 'center',
         flexDirection: 'row',
         alignItems: 'center',
@@ -566,9 +626,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         borderRadius: 999,
     },
     errorPillText: {
-        color: colors.white,
-        fontSize: 13,
-        fontWeight: '600',
+        fontFamily: FONTS.semibold,
+        color: colors.card,
+        fontSize: 12,
     },
     pressed: {
         opacity: 0.85,

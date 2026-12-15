@@ -2,10 +2,10 @@ import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 import { formatScore } from '../lib/geo';
-import { MONO, themedText, trustColor } from '../theme/design';
+import { FONTS, themedText, trustColor } from '../theme/design';
 import type { ThemeColors } from '../theme/colors';
 
-/** Barra fina + valor mono à direita, como o TrustBar do design. */
+/** Barra fina de confiança + valor à direita. */
 export function TrustBar({ trustScore }: Readonly<{ trustScore: number }>) {
     const { colors, resolvedScheme } = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
@@ -33,7 +33,7 @@ const createStyles = (colors: ThemeColors) =>
             flex: 1,
             height: 6,
             borderRadius: 3,
-            backgroundColor: colors.border,
+            backgroundColor: colors.muted,
             overflow: 'hidden',
         },
         fill: {
@@ -41,9 +41,8 @@ const createStyles = (colors: ThemeColors) =>
             borderRadius: 3,
         },
         value: {
+            fontFamily: FONTS.bold,
             fontSize: 12,
-            fontWeight: '700',
-            fontFamily: MONO,
             fontVariant: ['tabular-nums'],
         },
     });

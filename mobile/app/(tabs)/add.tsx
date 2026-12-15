@@ -14,11 +14,12 @@ import {
     TextInput,
     View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppMap, type AppMapHandle } from '../../src/components/AppMap';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTheme } from '../../src/context/ThemeContext';
 import { ApiError, parkingApi } from '../../src/lib/api';
-import { AMENITY_DESIGN, MONO, PALETTE, TYPE_COLOR, TYPE_DESIGN } from '../../src/theme/design';
+import { AMENITY_DESIGN, FONTS, softShadow, TYPE_DESIGN } from '../../src/theme/design';
 import type { ThemeColors } from '../../src/theme/colors';
 import type { CapacityRange, ParkingType } from '../../src/types/parking';
 
@@ -50,7 +51,9 @@ const CAPACITY_OPTIONS: { range: CapacityRange; label: string }[] = [
 export default function AddSpotScreen() {
     const { user } = useAuth();
     const { colors } = useTheme();
-    const styles = useMemo(() => createStyles(colors), [colors]);
+    const insets = useSafeAreaInsets();
+    const navBottom = 66 + Math.max(insets.bottom, 10) + 12;
+    const styles = useMemo(() => createStyles(colors, navBottom), [colors, navBottom]);
     const mapRef = useRef<AppMapHandle>(null);
 
     const [step, setStep] = useState<Step>(1);
@@ -150,16 +153,19 @@ export default function AddSpotScreen() {
 
     if (submitted) {
         return (
-            <ScrollView style={styles.container} contentContainerStyle={styles.successContent}>
+            <ScrollView
+                style={styles.container}
+                contentContainerStyle={[styles.successContent, { paddingBottom: navBottom + 24 }]}
+            >
                 <View style={styles.successIcon}>
-                    <Ionicons name="checkmark" size={36} color={colors.white} />
+                    <Ionicons name="checkmark" size={40} color={colors.primary} />
                 </View>
-                <Text style={styles.successTitle}>Submetido!</Text>
+                <Text style={styles.successTitle}>Submetido</Text>
                 <Text style={styles.successSubtitle}>
                     O teu local foi enviado para validação pela comunidade.
                 </Text>
                 <View style={styles.successPill}>
-                    <Ionicons name="time" size={12} color={PALETTE.amberDeep} />
+                    <Ionicons name="time" size={13} color={colors.warning} />
                     <Text style={styles.successPillText}>Em revisão</Text>
                 </View>
                 <View style={styles.nextCard}>
@@ -178,7 +184,7 @@ export default function AddSpotScreen() {
                     ))}
                 </View>
                 <Pressable
-                    style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.primaryBtn, styles.successCta, pressed && styles.pressed]}
                     onPress={reset}
                 >
                     <Text style={styles.primaryBtnText}>Adicionar outro local</Text>
@@ -192,41 +198,51 @@ export default function AddSpotScreen() {
             style={styles.container}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-            {/* Header + progresso com labels, como no design v2 */}
             <View style={styles.header}>
-                <Text style={styles.title}>Adicionar Local</Text>
+                <View style={styles.titleRow}>
+                    <Text style={styles.title}>Adicionar local</Text>
+                    <Pressable
+                        onPress={() => router.push('/contribute')}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel="Modo avançado: desenhar área ou via no mapa"
+                        style={({ pressed }) => [styles.advancedPill, pressed && styles.pressed]}
+                    >
+                        <Ionicons name="pencil-outline" size={14} color={colors.primary} />
+                        <Text style={styles.advancedLink}>Desenhar área</Text>
+                    </Pressable>
+                </View>
                 <View style={styles.steps}>
                     {STEPS.map(({ id, label }) => (
                         <View key={id} style={styles.step}>
                             <View
-                                style={[styles.stepSegment, { backgroundColor: id <= step ? colors.primary : colors.border }]}
+                                style={[
+                                    styles.stepSegment,
+                                    { backgroundColor: id <= step ? colors.primary : colors.muted },
+                                ]}
                             />
-                            <Text style={[styles.stepLabel, id === step && { color: colors.primary }]}>
+                            <Text style={[styles.stepLabel, id === step && styles.stepLabelActive]}>
                                 {label}
                             </Text>
                         </View>
                     ))}
                 </View>
-                <Pressable
-                    onPress={() => router.push('/contribute')}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Modo avançado: desenhar área ou via no mapa"
-                    style={({ pressed }) => pressed && styles.pressed}
-                >
-                    <Text style={styles.advancedLink}>Modo avançado: desenhar área ou via</Text>
-                </Pressable>
             </View>
 
             <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
                 {step === 1 && (
                     <View style={styles.stepBody}>
-                        <View style={styles.mapCard}>
+                        <View style={[styles.mapCard, softShadow(colors.shadow, 'card')]}>
                             <AppMap
                                 ref={mapRef}
                                 center={location}
                                 zoom={15}
-                                markers={[{ id: 'pin', ...location, color: colors.primary }]}
+                                markers={[{
+                                    id: 'pin',
+                                    ...location,
+                                    color: colors.primary,
+                                    textColor: colors.onPrimary,
+                                }]}
                                 brandColor={colors.primary}
                                 accentColor={colors.accent}
                                 onMapPress={(coord) => setPoint(coord)}
@@ -236,7 +252,7 @@ export default function AddSpotScreen() {
                         <Text style={styles.mapHint}>Toca no mapa para marcar a posição exata.</Text>
 
                         <View style={styles.fieldGroup}>
-                            <Text style={styles.fieldLabel}>NOME</Text>
+                            <Text style={styles.fieldLabel}>Nome do local</Text>
                             <TextInput
                                 style={styles.input}
                                 placeholder="ex.: Parque Marquês…"
@@ -249,7 +265,7 @@ export default function AddSpotScreen() {
 
                         <View style={styles.coordRow}>
                             <View style={styles.fieldGroup}>
-                                <Text style={styles.fieldLabel}>LATITUDE</Text>
+                                <Text style={styles.fieldLabel}>Latitude</Text>
                                 <TextInput
                                     style={[styles.input, styles.coordInput]}
                                     value={location.latitude.toFixed(5)}
@@ -257,7 +273,7 @@ export default function AddSpotScreen() {
                                 />
                             </View>
                             <View style={styles.fieldGroup}>
-                                <Text style={styles.fieldLabel}>LONGITUDE</Text>
+                                <Text style={styles.fieldLabel}>Longitude</Text>
                                 <TextInput
                                     style={[styles.input, styles.coordInput]}
                                     value={location.longitude.toFixed(5)}
@@ -270,11 +286,10 @@ export default function AddSpotScreen() {
 
                 {step === 2 && (
                     <View style={styles.stepBody}>
-                        <Text style={styles.stepHint}>TIPO DE ESTACIONAMENTO</Text>
+                        <Text style={styles.stepHint}>Tipo de estacionamento</Text>
                         <View style={styles.typeGrid}>
                             {TYPE_OPTIONS.map((t) => {
                                 const active = spotType === t;
-                                const color = TYPE_COLOR[t];
                                 return (
                                     <Pressable
                                         key={t}
@@ -284,19 +299,33 @@ export default function AddSpotScreen() {
                                             active && styles.optionActive,
                                             pressed && styles.pressed,
                                         ]}
+                                        accessibilityRole="button"
+                                        accessibilityState={{ selected: active }}
                                     >
-                                        <View style={[styles.typeIcon, { backgroundColor: color + '18' }]}>
-                                            <Ionicons name="location" size={18} color={color} />
+                                        <View style={[styles.typeIcon, active && styles.typeIconActive]}>
+                                            <Ionicons
+                                                name="location"
+                                                size={19}
+                                                color={active ? colors.primary : colors.textMuted}
+                                            />
                                         </View>
-                                        <Text style={[styles.typeLabel, active && { color: colors.primary }]}>
+                                        <Text style={[styles.typeLabel, active && styles.optionText]}>
                                             {TYPE_DESIGN[t].label}
                                         </Text>
+                                        {active && (
+                                            <Ionicons
+                                                name="checkmark-circle"
+                                                size={18}
+                                                color={colors.primary}
+                                                style={styles.optionCheck}
+                                            />
+                                        )}
                                     </Pressable>
                                 );
                             })}
                         </View>
 
-                        <Text style={styles.stepHint}>TARIFA</Text>
+                        <Text style={styles.stepHint}>Tarifa</Text>
                         <View style={styles.pricingRow}>
                             {[{ v: true, label: 'Gratuito' }, { v: false, label: 'Pago' }].map(({ v, label }) => {
                                 const active = isFree === v;
@@ -309,8 +338,10 @@ export default function AddSpotScreen() {
                                             active && styles.optionActive,
                                             pressed && styles.pressed,
                                         ]}
+                                        accessibilityRole="button"
+                                        accessibilityState={{ selected: active }}
                                     >
-                                        <Text style={[styles.pricingText, active && { color: colors.primary }]}>
+                                        <Text style={[styles.pricingText, active && styles.optionText]}>
                                             {label}
                                         </Text>
                                     </Pressable>
@@ -325,7 +356,7 @@ export default function AddSpotScreen() {
                             />
                         )}
 
-                        <Text style={styles.stepHint}>CAPACIDADE</Text>
+                        <Text style={styles.stepHint}>Capacidade</Text>
                         <View style={styles.capacityGrid}>
                             {CAPACITY_OPTIONS.map(({ range, label }) => {
                                 const active = capacity === range;
@@ -338,8 +369,10 @@ export default function AddSpotScreen() {
                                             active && styles.optionActive,
                                             pressed && styles.pressed,
                                         ]}
+                                        accessibilityRole="button"
+                                        accessibilityState={{ selected: active }}
                                     >
-                                        <Text style={[styles.capacityText, active && { color: colors.primary }]}>
+                                        <Text style={[styles.capacityText, active && styles.optionText]}>
                                             {label}
                                         </Text>
                                     </Pressable>
@@ -351,7 +384,7 @@ export default function AddSpotScreen() {
 
                 {step === 3 && (
                     <View style={styles.stepBody}>
-                        <Text style={styles.stepHint}>COMODIDADES</Text>
+                        <Text style={styles.stepHint}>Comodidades</Text>
                         <View style={styles.amenityGrid}>
                             {AMENITY_DESIGN.map(({ key, icon, label }) => {
                                 const active = amenities[key] === true;
@@ -364,19 +397,21 @@ export default function AddSpotScreen() {
                                             active && styles.optionActive,
                                             pressed && styles.pressed,
                                         ]}
+                                        accessibilityRole="checkbox"
+                                        accessibilityState={{ checked: active }}
                                     >
                                         <Ionicons
                                             name={icon}
                                             size={18}
                                             color={active ? colors.primary : colors.textMuted}
                                         />
-                                        <Text style={[styles.amenityLabel, active && { color: colors.primary }]}>
+                                        <Text style={[styles.amenityLabel, active && styles.optionText]}>
                                             {label}
                                         </Text>
                                         {active && (
                                             <Ionicons
                                                 name="checkmark-circle"
-                                                size={14}
+                                                size={15}
                                                 color={colors.primary}
                                                 style={styles.amenityCheck}
                                             />
@@ -398,7 +433,9 @@ export default function AddSpotScreen() {
                                 accessibilityState={{ checked: confirmed }}
                             >
                                 <View style={[styles.checkbox, confirmed && styles.checkboxChecked]}>
-                                    {confirmed && <Ionicons name="checkmark" size={12} color={colors.white} />}
+                                    {confirmed && (
+                                        <Ionicons name="checkmark" size={13} color={colors.onPrimary} />
+                                    )}
                                 </View>
                                 <Text style={styles.checkboxLabel}>
                                     Confirmo que este é um local de estacionamento válido em Portugal
@@ -414,7 +451,7 @@ export default function AddSpotScreen() {
                 )}
             </ScrollView>
 
-            {/* Ações */}
+            {/* Ações fixas, acima da barra flutuante */}
             <View style={styles.actions}>
                 {step > 1 && (
                     <Pressable
@@ -436,11 +473,14 @@ export default function AddSpotScreen() {
                     disabled={!canContinue() || submitting}
                 >
                     {submitting ? (
-                        <ActivityIndicator color={colors.white} />
+                        <ActivityIndicator color={colors.onAccent} />
                     ) : (
-                        <Text style={styles.primaryBtnText}>
-                            {step === 3 ? 'Submeter' : 'Continuar'}
-                        </Text>
+                        <>
+                            <Text style={styles.primaryBtnText}>
+                                {step === 3 ? 'Submeter' : 'Continuar'}
+                            </Text>
+                            <Ionicons name="arrow-forward" size={17} color={colors.onAccent} />
+                        </>
                     )}
                 </Pressable>
             </View>
@@ -448,21 +488,42 @@ export default function AddSpotScreen() {
     );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, navBottom: number) => StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: colors.background,
     },
     header: {
         paddingHorizontal: 16,
-        paddingTop: 16,
+        paddingTop: 10,
         paddingBottom: 12,
+        gap: 14,
+    },
+    titleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
     },
     title: {
-        fontSize: 20,
-        fontWeight: '800',
+        fontFamily: FONTS.condensed,
+        fontSize: 32,
+        lineHeight: 34,
         color: colors.text,
-        marginBottom: 14,
+    },
+    advancedPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 999,
+        backgroundColor: colors.primarySoft,
+    },
+    advancedLink: {
+        fontFamily: FONTS.semibold,
+        fontSize: 11,
+        color: colors.primary,
     },
     steps: {
         flexDirection: 'row',
@@ -472,24 +533,21 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     step: {
         flex: 1,
         alignItems: 'center',
-        gap: 4,
+        gap: 5,
     },
     stepSegment: {
-        height: 6,
+        height: 5,
         width: '100%',
         borderRadius: 3,
     },
     stepLabel: {
+        fontFamily: FONTS.medium,
         fontSize: 10,
-        fontWeight: '500',
         color: colors.textMuted,
     },
-    advancedLink: {
-        alignSelf: 'flex-end',
-        fontSize: 11,
-        color: colors.textMuted,
-        textDecorationLine: 'underline',
-        marginTop: 8,
+    stepLabelActive: {
+        fontFamily: FONTS.semibold,
+        color: colors.primary,
     },
     body: {
         flex: 1,
@@ -502,43 +560,43 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         gap: 14,
     },
     stepHint: {
+        fontFamily: FONTS.semibold,
         fontSize: 11,
-        fontWeight: '600',
+        textTransform: 'uppercase',
         letterSpacing: 1,
         color: colors.textMuted,
+        marginTop: 2,
     },
     mapCard: {
         backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 16,
+        borderRadius: 26,
         overflow: 'hidden',
     },
     map: {
-        height: 180,
+        height: 200,
     },
     mapHint: {
+        fontFamily: FONTS.medium,
         fontSize: 11,
-        fontFamily: MONO,
         color: colors.textMuted,
+        marginTop: -4,
     },
     fieldGroup: {
         gap: 6,
     },
     fieldLabel: {
+        fontFamily: FONTS.semibold,
         fontSize: 11,
-        fontWeight: '600',
-        letterSpacing: 1,
+        letterSpacing: 0.6,
         color: colors.textMuted,
     },
     input: {
         backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 16,
+        borderRadius: 18,
         paddingHorizontal: 16,
-        paddingVertical: 12,
-        fontSize: 14,
+        paddingVertical: 14,
+        fontFamily: FONTS.medium,
+        fontSize: 15,
         color: colors.text,
     },
     coordRow: {
@@ -546,7 +604,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         gap: 12,
     },
     coordInput: {
-        fontFamily: MONO,
+        fontFamily: FONTS.medium,
+        fontSize: 13,
+        color: colors.textMuted,
     },
     typeGrid: {
         flexDirection: 'row',
@@ -554,30 +614,39 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         gap: 10,
     },
     typeCard: {
-        width: '48%',
+        width: '47%',
         flexGrow: 1,
+        flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
-        padding: 16,
-        borderRadius: 16,
-        borderWidth: 2,
-        borderColor: colors.border,
+        gap: 10,
+        padding: 14,
+        borderRadius: 20,
         backgroundColor: colors.card,
     },
     optionActive: {
-        borderColor: colors.primary,
-        backgroundColor: colors.primary + '0D',
+        backgroundColor: colors.primarySoft,
+    },
+    optionText: {
+        color: colors.primary,
+    },
+    optionCheck: {
+        marginLeft: 'auto',
     },
     typeIcon: {
-        width: 40,
-        height: 40,
-        borderRadius: 12,
+        width: 38,
+        height: 38,
+        borderRadius: 13,
         alignItems: 'center',
         justifyContent: 'center',
+        backgroundColor: colors.surfaceMuted,
+    },
+    typeIconActive: {
+        backgroundColor: colors.card,
     },
     typeLabel: {
+        flexShrink: 1,
+        fontFamily: FONTS.semibold,
         fontSize: 13,
-        fontWeight: '600',
         color: colors.text,
     },
     pricingRow: {
@@ -587,15 +656,13 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     pricingBtn: {
         flex: 1,
         alignItems: 'center',
-        paddingVertical: 12,
-        borderRadius: 16,
-        borderWidth: 2,
-        borderColor: colors.border,
+        paddingVertical: 15,
+        borderRadius: 18,
         backgroundColor: colors.card,
     },
     pricingText: {
+        fontFamily: FONTS.semibold,
         fontSize: 14,
-        fontWeight: '600',
         color: colors.text,
     },
     capacityGrid: {
@@ -607,15 +674,13 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         flexBasis: '30%',
         flexGrow: 1,
         alignItems: 'center',
-        paddingVertical: 10,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.border,
+        paddingVertical: 13,
+        borderRadius: 16,
         backgroundColor: colors.card,
     },
     capacityText: {
-        fontSize: 12,
-        fontFamily: MONO,
+        fontFamily: FONTS.semibold,
+        fontSize: 13,
         color: colors.textMuted,
     },
     amenityGrid: {
@@ -624,67 +689,66 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         gap: 10,
     },
     amenityCard: {
-        width: '48%',
+        width: '47%',
         flexGrow: 1,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
-        padding: 12,
-        borderRadius: 12,
-        borderWidth: 2,
-        borderColor: colors.border,
+        gap: 9,
+        padding: 14,
+        borderRadius: 18,
         backgroundColor: colors.card,
     },
     amenityLabel: {
-        fontSize: 12,
-        fontWeight: '500',
-        color: colors.text,
         flexShrink: 1,
+        fontFamily: FONTS.medium,
+        fontSize: 12,
+        color: colors.text,
     },
     amenityCheck: {
         marginLeft: 'auto',
     },
     antiSpamCard: {
         backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 16,
+        borderRadius: 22,
         padding: 16,
         gap: 10,
     },
     sectionLabel: {
+        fontFamily: FONTS.bold,
         fontSize: 14,
-        fontWeight: '600',
         color: colors.text,
     },
     antiSpamText: {
+        fontFamily: FONTS.regular,
         fontSize: 12,
+        lineHeight: 18,
         color: colors.textMuted,
     },
     checkboxRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
+        gap: 11,
     },
     checkbox: {
-        width: 18,
-        height: 18,
-        borderRadius: 5,
-        borderWidth: 1.5,
-        borderColor: colors.border,
+        width: 22,
+        height: 22,
+        borderRadius: 7,
+        backgroundColor: colors.surfaceMuted,
         alignItems: 'center',
         justifyContent: 'center',
     },
     checkboxChecked: {
         backgroundColor: colors.primary,
-        borderColor: colors.primary,
     },
     checkboxLabel: {
         flex: 1,
+        fontFamily: FONTS.medium,
         fontSize: 12,
+        lineHeight: 17,
         color: colors.text,
     },
     authHint: {
+        fontFamily: FONTS.regular,
         fontSize: 12,
         color: colors.textMuted,
         textAlign: 'center',
@@ -693,94 +757,98 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         flexDirection: 'row',
         gap: 12,
         paddingHorizontal: 16,
-        paddingTop: 8,
-        paddingBottom: 16,
+        paddingTop: 10,
+        paddingBottom: navBottom,
     },
     backBtn: {
         flex: 1,
+        minHeight: 54,
         alignItems: 'center',
-        paddingVertical: 14,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: colors.border,
+        justifyContent: 'center',
+        borderRadius: 18,
+        backgroundColor: colors.card,
     },
     backBtnText: {
+        fontFamily: FONTS.semibold,
         fontSize: 14,
-        fontWeight: '600',
         color: colors.text,
     },
     primaryBtn: {
+        flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 14,
-        borderRadius: 16,
-        backgroundColor: colors.primary,
+        gap: 8,
+        minHeight: 54,
+        paddingHorizontal: 22,
+        borderRadius: 18,
+        backgroundColor: colors.accent,
     },
     actionBtn: {
         flex: 1,
     },
     btnDisabled: {
-        opacity: 0.5,
+        opacity: 0.45,
     },
     pressed: {
-        opacity: 0.85,
+        opacity: 0.86,
         transform: [{ scale: 0.99 }],
     },
     primaryBtnText: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: colors.white,
+        fontFamily: FONTS.bold,
+        fontSize: 15,
+        color: colors.onAccent,
     },
     successContent: {
         padding: 24,
+        paddingTop: 48,
         alignItems: 'center',
     },
     successIcon: {
-        width: 80,
-        height: 80,
-        borderRadius: 24,
-        backgroundColor: colors.primary,
+        width: 88,
+        height: 88,
+        borderRadius: 30,
+        backgroundColor: colors.primarySoft,
         alignItems: 'center',
         justifyContent: 'center',
-        marginBottom: 24,
+        marginBottom: 20,
     },
     successTitle: {
-        fontSize: 24,
-        fontWeight: '800',
+        fontFamily: FONTS.condensed,
+        fontSize: 34,
         color: colors.text,
-        marginBottom: 8,
+        marginBottom: 6,
     },
     successSubtitle: {
+        fontFamily: FONTS.regular,
         fontSize: 14,
         color: colors.textMuted,
-        marginBottom: 12,
+        marginBottom: 14,
         textAlign: 'center',
-        lineHeight: 20,
+        lineHeight: 21,
+        maxWidth: 300,
     },
     successPill: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
+        paddingHorizontal: 13,
+        paddingVertical: 7,
         borderRadius: 999,
-        backgroundColor: PALETTE.amber + '1A',
+        backgroundColor: colors.warningSoft,
         marginBottom: 24,
     },
     successPillText: {
+        fontFamily: FONTS.semibold,
         fontSize: 12,
-        fontWeight: '600',
-        color: PALETTE.amberDeep,
+        color: colors.warning,
     },
     nextCard: {
         width: '100%',
         backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 16,
-        padding: 16,
-        gap: 10,
-        marginBottom: 24,
+        borderRadius: 24,
+        padding: 18,
+        gap: 12,
+        marginBottom: 22,
     },
     nextRow: {
         flexDirection: 'row',
@@ -788,21 +856,26 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         gap: 12,
     },
     nextNumCircle: {
-        width: 20,
-        height: 20,
-        borderRadius: 10,
-        backgroundColor: colors.primary + '1A',
+        width: 24,
+        height: 24,
+        borderRadius: 9,
+        backgroundColor: colors.primarySoft,
         alignItems: 'center',
         justifyContent: 'center',
     },
     nextNum: {
+        fontFamily: FONTS.bold,
         fontSize: 11,
-        fontWeight: '700',
         color: colors.primary,
     },
     nextText: {
         flex: 1,
+        fontFamily: FONTS.regular,
         fontSize: 13,
+        lineHeight: 18,
         color: colors.textMuted,
+    },
+    successCta: {
+        width: '100%',
     },
 });

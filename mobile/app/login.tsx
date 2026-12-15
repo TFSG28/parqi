@@ -17,6 +17,7 @@ import { PasswordInput } from '../src/components/PasswordInput';
 import { useAuth } from '../src/context/AuthContext';
 import { useTheme } from '../src/context/ThemeContext';
 import { ApiError } from '../src/lib/api';
+import { FONTS, softShadow } from '../src/theme/design';
 import type { ThemeColors } from '../src/theme/colors';
 
 type Mode = 'login' | 'register';
@@ -84,8 +85,14 @@ export default function LoginScreen() {
             style={styles.flex}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-            <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-                <Text style={styles.logo}>Parqi</Text>
+            <ScrollView
+                style={styles.container}
+                contentContainerStyle={styles.content}
+                keyboardShouldPersistTaps="handled"
+            >
+                <Text style={styles.headline}>
+                    {mode === 'login' ? 'Bem-vindo de volta' : 'Junta-te à comunidade'}
+                </Text>
                 <Text style={styles.tagline}>
                     Encontra estacionamento e ajuda a comunidade a mantê-lo atualizado.
                 </Text>
@@ -131,13 +138,17 @@ export default function LoginScreen() {
                     autoComplete={mode === 'register' ? 'new-password' : 'password'}
                 />
 
-                {error && <Text style={styles.error}>{error}</Text>}
+                {error && (
+                    <View style={styles.errorBox} accessibilityRole="alert">
+                        <Text style={styles.error}>{error}</Text>
+                    </View>
+                )}
 
                 {mode === 'login' && (
                     <Pressable
                         onPress={() => router.push('/forgot-password')}
                         hitSlop={8}
-                        style={({ pressed }) => pressed && styles.pressed}
+                        style={({ pressed }) => [styles.forgotWrap, pressed && styles.pressed]}
                     >
                         <Text style={styles.forgot}>Esqueceste-te da palavra-passe?</Text>
                     </Pressable>
@@ -146,6 +157,7 @@ export default function LoginScreen() {
                 <Pressable
                     style={({ pressed }) => [
                         styles.submit,
+                        softShadow(colors.accent, 'raised'),
                         busy && styles.disabled,
                         pressed && !busy && styles.pressed,
                     ]}
@@ -153,7 +165,7 @@ export default function LoginScreen() {
                     disabled={busy}
                 >
                     {busy ? (
-                        <ActivityIndicator color={colors.white} />
+                        <ActivityIndicator color={colors.onAccent} />
                     ) : (
                         <Text style={styles.submitText}>
                             {mode === 'login' ? 'Entrar' : 'Criar conta'}
@@ -193,57 +205,70 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         flex: 1,
     },
     content: {
-        padding: 24,
-        gap: 6,
+        paddingHorizontal: 20,
+        paddingTop: 16,
+        paddingBottom: 32,
     },
-    logo: {
-        fontSize: 40,
-        fontWeight: '800',
-        color: colors.primary,
-        marginTop: 24,
+    headline: {
+        fontFamily: FONTS.condensed,
+        fontSize: 36,
+        lineHeight: 38,
+        color: colors.text,
     },
     tagline: {
+        marginTop: 6,
+        marginBottom: 18,
+        fontFamily: FONTS.regular,
         fontSize: 14,
+        lineHeight: 21,
         color: colors.textMuted,
-        marginBottom: 16,
-        lineHeight: 20,
     },
     modeRow: {
         flexDirection: 'row',
         gap: 8,
-        marginBottom: 8,
+        marginBottom: 10,
     },
     label: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: colors.text,
-        marginTop: 10,
+        marginTop: 14,
+        marginBottom: 6,
+        fontFamily: FONTS.semibold,
+        fontSize: 12,
+        letterSpacing: 0.4,
+        color: colors.textMuted,
     },
     input: {
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 12,
-        padding: 12,
+        borderRadius: 18,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
         backgroundColor: colors.card,
+        fontFamily: FONTS.medium,
+        fontSize: 15,
         color: colors.text,
-        marginTop: 4,
+    },
+    errorBox: {
+        marginTop: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: 14,
+        backgroundColor: colors.dangerSoft,
     },
     error: {
-        color: colors.danger,
+        fontFamily: FONTS.medium,
         fontSize: 13,
-        marginTop: 8,
+        color: colors.danger,
     },
     submit: {
-        backgroundColor: colors.primary,
-        borderRadius: 14,
-        paddingVertical: 14,
+        minHeight: 54,
+        borderRadius: 18,
+        backgroundColor: colors.accent,
         alignItems: 'center',
-        marginTop: 20,
+        justifyContent: 'center',
+        marginTop: 22,
     },
     submitText: {
-        color: colors.white,
-        fontWeight: '700',
+        fontFamily: FONTS.bold,
         fontSize: 15,
+        color: colors.onAccent,
     },
     disabled: {
         opacity: 0.6,
@@ -253,21 +278,24 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         transform: [{ scale: 0.99 }],
     },
     hint: {
+        marginTop: 16,
+        fontFamily: FONTS.regular,
         fontSize: 12,
+        lineHeight: 18,
         color: colors.textMuted,
         textAlign: 'center',
-        marginTop: 16,
-        lineHeight: 18,
     },
     link: {
+        fontFamily: FONTS.semibold,
         color: colors.primary,
-        textDecorationLine: 'underline',
+    },
+    forgotWrap: {
+        alignSelf: 'flex-end',
+        marginTop: 12,
     },
     forgot: {
-        color: colors.primary,
+        fontFamily: FONTS.semibold,
         fontSize: 13,
-        fontWeight: '600',
-        marginTop: 12,
-        alignSelf: 'flex-end',
+        color: colors.primary,
     },
 });

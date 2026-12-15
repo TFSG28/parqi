@@ -171,6 +171,16 @@ switchLayer('${layer}');
 
 let COLORS = { brand: '${brandColor}', accent: '${accentColor}' };
 
+// Ink legível sobre a cor da marca (azul escuro -> branco, azul claro -> tinta)
+function inkFor(hex) {
+    const h = (hex || '').replace('#', '');
+    if (h.length < 6) return '#FFFFFF';
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111111' : '#FFFFFF';
+}
+
 function pinIcon(m) {
     const text = m.textColor || '#FFFFFF';
     if (m.kind === 'dot') {
@@ -183,9 +193,9 @@ function pinIcon(m) {
     }
     return L.divIcon({
         className: 'parqi-pin',
-        html: '<div style="width:30px;height:30px;border-radius:50%;background:' + m.color + ';border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:' + text + ';font-family:system-ui,sans-serif;font-weight:800;font-size:16px;line-height:1">P</div>',
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
+        html: '<div style="width:32px;height:32px;border-radius:9px;background:' + m.color + ';box-shadow:0 3px 8px rgba(0,0,0,.24);display:flex;align-items:center;justify-content:center;color:' + text + ';font-family:system-ui,sans-serif;font-weight:800;font-size:15px;line-height:1">P</div>',
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
     });
 }
 
@@ -203,9 +213,10 @@ const markerLayer = ${cluster}
           iconCreateFunction: function (c) {
               const n = c.getChildCount();
               const size = n < 10 ? 38 : n < 100 ? 44 : 52;
+              const radius = Math.round(size * 0.28);
               return L.divIcon({
                   className: 'parqi-cluster',
-                  html: '<div style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;background:' + COLORS.brand + ';border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-family:system-ui,sans-serif;font-weight:700;font-size:13px">' + n + '</div>',
+                  html: '<div style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px;background:' + COLORS.brand + ';box-shadow:0 3px 10px rgba(0,0,0,.26);display:flex;align-items:center;justify-content:center;color:' + inkFor(COLORS.brand) + ';font-family:system-ui,sans-serif;font-weight:700;font-size:13px">' + n + '</div>',
                   iconSize: [size, size],
               });
           },

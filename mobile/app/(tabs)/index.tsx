@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
     ActivityIndicator,
+    Linking,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -22,15 +23,17 @@ import {
     type MapLayer,
     type MapProvider,
 } from '../../src/components/AppMap';
+import { BrandPill, BrandTile } from '../../src/components/BrandTile';
 import { MapLayerPicker } from '../../src/components/MapLayerPicker';
 import { ScoreBadge } from '../../src/components/ScoreBadge';
 import { useAuth } from '../../src/context/AuthContext';
+import { useFavorites } from '../../src/context/FavoritesContext';
 import { useTheme } from '../../src/context/ThemeContext';
 import { parkingApi } from '../../src/lib/api';
-import { regionToBbox, type Region } from '../../src/lib/geo';
+import { directionsUrl, regionToBbox, type Region } from '../../src/lib/geo';
 import { distanceLabel, freshnessLabel, readParkingCache, trustMessage, writeParkingCache } from '../../src/lib/parking';
 import { expandBbox, MAP_CONFIG } from '../../src/lib/mapConfig';
-import { TYPE_DESIGN, MONO } from '../../src/theme/design';
+import { FONTS, softShadow, TYPE_DESIGN } from '../../src/theme/design';
 import type { ThemeColors } from '../../src/theme/colors';
 import type { ParkingSpot, ParkingType } from '../../src/types/parking';
 
@@ -43,12 +46,12 @@ const DEFAULT_REGION: Region = {
 
 type TypeFilter = 'all' | ParkingType;
 
-const TYPE_FILTERS: { id: TypeFilter; label: string; icon?: keyof typeof Ionicons.glyphMap }[] = [
+const TYPE_FILTERS: { id: TypeFilter; label: string }[] = [
     { id: 'all', label: 'Tudo' },
-    { id: 'SURFACE', label: 'Rua', icon: 'car-outline' },
-    { id: 'UNDERGROUND', label: 'Subterrâneo', icon: 'arrow-down-circle-outline' },
-    { id: 'MULTI_STORY', label: 'Edifício', icon: 'business-outline' },
-    { id: 'STREET', label: 'Via', icon: 'navigate-outline' },
+    { id: 'SURFACE', label: 'Rua' },
+    { id: 'UNDERGROUND', label: 'Subterrâneo' },
+    { id: 'MULTI_STORY', label: 'Edifício' },
+    { id: 'STREET', label: 'Via' },
 ];
 
 interface LatLng {
@@ -59,8 +62,13 @@ interface LatLng {
 export default function MapScreen() {
     const { colors, resolvedScheme } = useTheme();
     const { user } = useAuth();
+    const { isFavorite, toggleFavorite } = useFavorites();
     const insets = useSafeAreaInsets();
-    const styles = useMemo(() => createStyles(colors, insets.top), [colors, insets.top]);
+    const navBottom = 66 + Math.max(insets.bottom, 10) + 12;
+    const styles = useMemo(
+        () => createStyles(colors, insets.top, navBottom),
+        [colors, insets.top, navBottom]
+    );
     const mapRef = useRef<AppMapHandle>(null);
     const fetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const requestController = useRef<AbortController | null>(null);
@@ -84,7 +92,6 @@ export default function MapScreen() {
     const [loading, setLoading] = useState(false);
     const [fetchFailed, setFetchFailed] = useState(false);
     const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-    const [filtersOpen, setFiltersOpen] = useState(false);
     const [selectedSpot, setSelectedSpot] = useState<ParkingSpot | null>(null);
     const [showingCachedData, setShowingCachedData] = useState(false);
     const [confirming, setConfirming] = useState(false);
@@ -166,7 +173,7 @@ export default function MapScreen() {
                 latitude: spot.latitude!,
                 longitude: spot.longitude!,
                 color: colors.primary,
-                textColor: colors.white,
+                textColor: colors.onPrimary,
                 status: spot.status,
             })),
         [filteredSpots, colors]
@@ -195,6 +202,18 @@ export default function MapScreen() {
         requestController.current?.abort();
     }, [handleBoundsChange]);
 
+    const recenterOnUser = () => {
+        if (!userLocation) return;
+        setFollowUser(true);
+        setCenter(userLocation);
+        mapRef.current?.centerOn(userLocation.latitude, userLocation.longitude, 15);
+    };
+
+    const openRoute = () => {
+        if (!selectedSpot || selectedSpot.latitude === null || selectedSpot.longitude === null) return;
+        Linking.openURL(directionsUrl(selectedSpot.latitude, selectedSpot.longitude)).catch(() => { });
+    };
+
     return (
         <View style={styles.container}>
             <AppMap
@@ -220,100 +239,102 @@ export default function MapScreen() {
                 style={styles.map}
             />
 
-            <View style={styles.topOverlay} pointerEvents="box-none">
-                <View style={styles.searchBar}>
+            <View style={[styles.topOverlay, { top: insets.top + 8 }]} pointerEvents="box-none">
+                <View style={styles.topRow}>
+                    <BrandPill size={44} />
+                    <Pressable
+                        style={({ pressed }) => [
+                            styles.locatePill,
+                            softShadow(colors.shadow, 'card'),
+                            !userLocation && styles.locatePillDisabled,
+                            pressed && styles.pressed,
+                        ]}
+                        onPress={recenterOnUser}
+                        disabled={!userLocation}
+                        accessibilityRole="button"
+                        accessibilityLabel="Centrar o mapa na minha localização"
+                    >
+                        <Ionicons name="navigate" size={15} color={colors.primary} />
+                        <Text style={styles.locateText}>Perto de mim</Text>
+                    </Pressable>
+                </View>
+
+                <View style={[styles.searchBar, softShadow(colors.shadow, 'raised')]}>
                     <Pressable
                         style={({ pressed }) => [styles.searchMain, pressed && styles.pressed]}
                         onPress={() => router.push('/inicio')}
                         accessibilityRole="button"
                         accessibilityLabel="Pesquisar estacionamento"
                     >
-                        <Ionicons name="search" size={20} color={colors.text} />
-                        <Text style={styles.searchLabel} numberOfLines={1}>Pesquisar estacionamento</Text>
+                        <Ionicons name="search" size={20} color={colors.textMuted} />
+                        <Text style={styles.searchLabel} numberOfLines={1}>
+                            Onde vais estacionar?
+                        </Text>
                     </Pressable>
-                    <View style={styles.searchDivider} />
                     {loading ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
+                        <ActivityIndicator size="small" color={colors.primary} style={styles.searchSpinner} />
                     ) : (
                         <Pressable
-                            style={({ pressed }) => [
-                                styles.filterButton,
-                                (filtersOpen || typeFilter !== 'all') && styles.filterButtonActive,
-                                pressed && styles.pressed,
-                            ]}
-                            onPress={() => setFiltersOpen((open) => !open)}
+                            style={({ pressed }) => [styles.listShortcut, pressed && styles.pressed]}
+                            onPress={() => router.push('/inicio')}
                             accessibilityRole="button"
-                            accessibilityLabel="Mostrar filtros"
-                            accessibilityState={{ expanded: filtersOpen }}
+                            accessibilityLabel="Abrir lista de estacionamentos"
                         >
-                            <Ionicons
-                                name="options-outline"
-                                size={20}
-                                color={filtersOpen || typeFilter !== 'all' ? colors.white : colors.textMuted}
-                            />
+                            <Ionicons name="list" size={18} color={colors.primary} />
                         </Pressable>
                     )}
                 </View>
 
-                {filtersOpen && (
-                    <View style={styles.filterPanel}>
-                        <View style={styles.filterPanelHeader}>
-                            <Text style={styles.filterTitle}>Tipo de estacionamento</Text>
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.filters}
+                >
+                    {TYPE_FILTERS.map(({ id, label }) => {
+                        const active = typeFilter === id;
+                        return (
                             <Pressable
+                                key={id}
                                 onPress={() => {
-                                    setTypeFilter('all');
+                                    setTypeFilter(id);
                                     setSelectedSpot(null);
-                                    setFiltersOpen(false);
                                 }}
+                                style={({ pressed }) => [
+                                    styles.filter,
+                                    softShadow(colors.shadow, 'card'),
+                                    active && styles.filterActive,
+                                    pressed && styles.pressed,
+                                ]}
                                 accessibilityRole="button"
-                                accessibilityLabel="Limpar filtro"
+                                accessibilityState={{ selected: active }}
                             >
-                                <Text style={styles.clearFilter}>Limpar</Text>
+                                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                                    {label}
+                                </Text>
                             </Pressable>
-                        </View>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-                            {TYPE_FILTERS.map(({ id, label, icon }) => {
-                                const active = typeFilter === id;
-                                return (
-                                    <Pressable
-                                        key={id}
-                                        onPress={() => {
-                                            setTypeFilter(id);
-                                            setSelectedSpot(null);
-                                            setFiltersOpen(false);
-                                        }}
-                                        style={({ pressed }) => [
-                                            styles.filter,
-                                            active && styles.filterActive,
-                                            pressed && styles.pressed,
-                                        ]}
-                                        accessibilityRole="button"
-                                        accessibilityState={{ selected: active }}
-                                    >
-                                        {icon ? <Ionicons name={icon} size={14} color={active ? colors.white : colors.text} /> : null}
-                                        <Text style={[styles.filterText, active && styles.filterTextActive]}>{label}</Text>
-                                    </Pressable>
-                                );
-                            })}
-                        </ScrollView>
-                    </View>
-                )}
+                        );
+                    })}
+                </ScrollView>
             </View>
 
             {selectedSpot && (
-                <View style={styles.previewCard}>
+                <View
+                    style={[
+                        styles.previewCard,
+                        { bottom: navBottom },
+                        softShadow(colors.shadow, 'sheet'),
+                    ]}
+                >
+                    <View style={styles.grabber} />
                     <View style={styles.previewTop}>
-                        <View style={styles.previewMarker}>
-                            <Text style={styles.previewMarkerText}>P</Text>
-                        </View>
+                        <BrandTile size={46} />
                         <View style={styles.previewCopy}>
                             <Text style={styles.previewName} numberOfLines={1}>{selectedSpot.name}</Text>
                             <Text style={styles.previewMeta} numberOfLines={1}>
                                 {TYPE_DESIGN[selectedSpot.parkingType].label}
                                 {selectedSpot.isFree !== null ? ` · ${selectedSpot.isFree ? 'Gratuito' : 'Pago'}` : ''}
-                            </Text>
-                            <Text style={styles.previewFreshness} numberOfLines={1}>
-                                {distanceLabel(selectedSpot, userLocation) ?? 'Distância indisponível'} · {freshnessLabel(selectedSpot.updatedAt)}
+                                {' · '}
+                                {distanceLabel(selectedSpot, userLocation) ?? 'Distância indisponível'}
                             </Text>
                         </View>
                         <Pressable
@@ -326,10 +347,48 @@ export default function MapScreen() {
                             <Ionicons name="close" size={18} color={colors.textMuted} />
                         </Pressable>
                     </View>
-                    <Text style={styles.previewTrust} numberOfLines={1}>{trustMessage(selectedSpot)}</Text>
+
+                    <View style={styles.trustRow}>
+                        <ScoreBadge score={selectedSpot.trustScore} />
+                        <View style={styles.trustCopy}>
+                            <Text style={styles.previewTrust} numberOfLines={1}>{trustMessage(selectedSpot)}</Text>
+                            <Text style={styles.previewFreshness} numberOfLines={1}>
+                                {freshnessLabel(selectedSpot.updatedAt)}
+                            </Text>
+                        </View>
+                    </View>
+
                     <View style={styles.previewActions}>
                         <Pressable
-                            style={({ pressed }) => [styles.confirmButton, pressed && styles.pressed, confirming && styles.disabled]}
+                            style={({ pressed }) => [styles.roundAction, pressed && styles.pressed]}
+                            onPress={() => {
+                                Haptics.selectionAsync().catch(() => { });
+                                toggleFavorite(selectedSpot);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={isFavorite(selectedSpot.id) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+                        >
+                            <Ionicons
+                                name={isFavorite(selectedSpot.id) ? 'heart' : 'heart-outline'}
+                                size={19}
+                                color={isFavorite(selectedSpot.id) ? colors.accent : colors.textMuted}
+                            />
+                        </Pressable>
+                        <Pressable
+                            style={({ pressed }) => [styles.roundAction, pressed && styles.pressed]}
+                            onPress={openRoute}
+                            disabled={selectedSpot.latitude === null || selectedSpot.longitude === null}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Abrir rota para ${selectedSpot.name}`}
+                        >
+                            <Ionicons name="navigate-outline" size={19} color={colors.primary} />
+                        </Pressable>
+                        <Pressable
+                            style={({ pressed }) => [
+                                styles.confirmButton,
+                                confirming && styles.disabled,
+                                pressed && !confirming && styles.pressed,
+                            ]}
                             disabled={confirming}
                             onPress={async () => {
                                 if (!user) {
@@ -355,42 +414,53 @@ export default function MapScreen() {
                             <Text style={styles.confirmButtonText}>{confirming ? 'A confirmar…' : 'Confirmar'}</Text>
                         </Pressable>
                         <Pressable
-                            style={({ pressed }) => [styles.reportButton, pressed && styles.pressed]}
-                            onPress={() => router.push(`/parking/${selectedSpot.id}`)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Corrigir informação de ${selectedSpot.name}`}
-                        >
-                            <Text style={styles.reportButtonText}>Corrigir</Text>
-                        </Pressable>
-                    </View>
-                    <View style={styles.previewBottom}>
-                        <ScoreBadge score={selectedSpot.trustScore} />
-                        <Pressable
-                            style={({ pressed }) => [styles.detailsButton, pressed && styles.pressed]}
+                            style={({ pressed }) => [
+                                styles.detailsButton,
+                                softShadow(colors.accent, 'raised'),
+                                pressed && styles.pressed,
+                            ]}
                             onPress={() => router.push(`/parking/${selectedSpot.id}`)}
                             accessibilityRole="button"
                             accessibilityLabel={`Ver detalhes de ${selectedSpot.name}`}
                         >
                             <Text style={styles.detailsButtonText}>Ver detalhes</Text>
-                            <Ionicons name="arrow-forward" size={16} color={colors.white} />
+                            <Ionicons name="arrow-forward" size={16} color={colors.onAccent} />
                         </Pressable>
                     </View>
+
+                    <Pressable
+                        style={({ pressed }) => [styles.correctLink, pressed && styles.pressed]}
+                        onPress={() => router.push(`/parking/${selectedSpot.id}`)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Corrigir informação de ${selectedSpot.name}`}
+                    >
+                        <Text style={styles.correctLinkText}>Corrigir informação</Text>
+                    </Pressable>
                 </View>
             )}
 
             <Pressable
-                style={({ pressed }) => [styles.listButton, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                    styles.listButton,
+                    softShadow(colors.shadow, 'raised'),
+                    selectedSpot && styles.controlsRaised,
+                    pressed && styles.pressed,
+                ]}
                 onPress={() => router.push('/inicio')}
                 accessibilityRole="button"
                 accessibilityLabel="Abrir lista de estacionamentos"
             >
-                <Ionicons name="list" size={20} color={colors.primary} />
+                <Ionicons name="list" size={21} color={colors.primary} />
             </Pressable>
 
-            <View style={[styles.mapControls, selectedSpot && styles.mapControlsRaised]}>
+            <View style={[styles.mapControls, selectedSpot && styles.controlsRaised]}>
                 {canToggleProvider && (
                     <Pressable
-                        style={({ pressed }) => [styles.providerButton, pressed && styles.pressed]}
+                        style={({ pressed }) => [
+                            styles.providerButton,
+                            softShadow(colors.shadow, 'raised'),
+                            pressed && styles.pressed,
+                        ]}
                         onPress={toggleMapProvider}
                         accessibilityRole="button"
                         accessibilityLabel={mapProvider === 'mapbox' ? 'Mudar mapa para OSM' : 'Mudar mapa para Mapbox'}
@@ -403,12 +473,16 @@ export default function MapScreen() {
 
             {(fetchFailed || showingCachedData) && (
                 <Pressable
-                    style={({ pressed }) => [styles.errorPill, pressed && styles.pressed]}
+                    style={({ pressed }) => [
+                        styles.errorPill,
+                        selectedSpot && styles.errorPillRaised,
+                        pressed && styles.pressed,
+                    ]}
                     onPress={() => fetchSpots(lastBbox.current)}
                     accessibilityRole="button"
                     accessibilityLabel="Sem ligação ao servidor. Tentar de novo"
                 >
-                    <Ionicons name={fetchFailed ? "cloud-offline" : "time-outline"} size={17} color={colors.white} />
+                    <Ionicons name={fetchFailed ? 'cloud-offline' : 'time-outline'} size={17} color={colors.card} />
                     <Text style={styles.errorPillText}>
                         {showingCachedData ? 'A mostrar os últimos dados guardados. Tocar para atualizar.' : 'Sem ligação. Tocar para tentar de novo.'}
                     </Text>
@@ -418,7 +492,7 @@ export default function MapScreen() {
     );
 }
 
-const createStyles = (colors: ThemeColors, topInset: number) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, topInset: number, navBottom: number) => StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: colors.background,
@@ -428,131 +502,114 @@ const createStyles = (colors: ThemeColors, topInset: number) => StyleSheet.creat
     },
     topOverlay: {
         position: 'absolute',
-        top: topInset + 8,
-        left: 14,
-        right: 14,
+        left: 16,
+        right: 16,
         gap: 10,
     },
-    searchBar: {
-        minHeight: 54,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 20,
-        backgroundColor: colors.card,
-        shadowColor: '#000',
-        shadowOpacity: 0.18,
-        shadowRadius: 12,
-        shadowOffset: { width: 0, height: 4 },
-        elevation: 5,
-    },
-    searchMain: {
-        flex: 1,
-        minHeight: 42,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        paddingHorizontal: 8,
-    },
-    searchLabel: {
-        flex: 1,
-        fontSize: 15,
-        fontWeight: '700',
-        color: colors.text,
-    },
-    searchDivider: {
-        width: 1,
-        height: 24,
-        backgroundColor: colors.border,
-    },
-    filterButton: {
-        width: 42,
-        height: 42,
-        borderRadius: 21,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    filterButtonActive: {
-        backgroundColor: colors.primary,
-    },
-    filterPanel: {
-        paddingHorizontal: 14,
-        paddingVertical: 11,
-        borderRadius: 18,
-        backgroundColor: colors.card,
-        shadowColor: '#000',
-        shadowOpacity: 0.16,
-        shadowRadius: 10,
-        shadowOffset: { width: 0, height: 4 },
-        elevation: 4,
-    },
-    filterPanelHeader: {
+    topRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        marginBottom: 9,
     },
-    filterTitle: {
-        fontSize: 11,
-        fontWeight: '700',
-        color: colors.textMuted,
+    locatePill: {
+        height: 44,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 7,
+        paddingHorizontal: 16,
+        borderRadius: 22,
+        backgroundColor: colors.card,
     },
-    clearFilter: {
-        fontSize: 11,
-        fontWeight: '700',
-        color: colors.primary,
+    locatePillDisabled: {
+        opacity: 0.55,
+    },
+    locateText: {
+        fontFamily: FONTS.semibold,
+        fontSize: 13,
+        color: colors.text,
+    },
+    searchBar: {
+        minHeight: 58,
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingLeft: 18,
+        paddingRight: 8,
+        borderRadius: 26,
+        backgroundColor: colors.card,
+    },
+    searchMain: {
+        flex: 1,
+        minHeight: 50,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    searchLabel: {
+        flex: 1,
+        fontFamily: FONTS.medium,
+        fontSize: 15,
+        color: colors.text,
+    },
+    searchSpinner: {
+        marginRight: 12,
+    },
+    listShortcut: {
+        width: 42,
+        height: 42,
+        borderRadius: 16,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: colors.primarySoft,
     },
     filters: {
         gap: 8,
-        paddingRight: 10,
+        paddingRight: 4,
+        paddingVertical: 2,
     },
     filter: {
         minHeight: 38,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
-        paddingHorizontal: 13,
-        borderRadius: 999,
-        backgroundColor: colors.background,
+        paddingHorizontal: 15,
+        borderRadius: 19,
+        backgroundColor: colors.card,
     },
     filterActive: {
         backgroundColor: colors.primary,
+        shadowColor: colors.primary,
+        shadowOpacity: 0.26,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 5 },
+        elevation: 4,
     },
     filterText: {
-        fontSize: 12,
-        fontWeight: '700',
+        fontFamily: FONTS.semibold,
+        fontSize: 13,
         color: colors.text,
     },
     filterTextActive: {
-        color: colors.white,
+        color: colors.onPrimary,
     },
     listButton: {
         position: 'absolute',
-        left: 14,
-        bottom: 22,
-        width: 48,
-        height: 48,
-        borderRadius: 24,
+        left: 16,
+        bottom: navBottom,
+        width: 50,
+        height: 50,
+        borderRadius: 20,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: colors.card,
-        shadowColor: '#000',
-        shadowOpacity: 0.18,
-        shadowRadius: 9,
-        shadowOffset: { width: 0, height: 3 },
-        elevation: 5,
     },
     mapControls: {
         position: 'absolute',
-        right: 14,
-        bottom: 22,
+        right: 16,
+        bottom: navBottom,
         alignItems: 'center',
         gap: 10,
     },
-    mapControlsRaised: {
-        bottom: 150,
+    controlsRaised: {
+        bottom: navBottom + 232,
     },
     layerPicker: {
         position: 'relative',
@@ -560,91 +617,52 @@ const createStyles = (colors: ThemeColors, topInset: number) => StyleSheet.creat
     providerButton: {
         width: 48,
         height: 48,
-        borderRadius: 24,
+        borderRadius: 20,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        shadowColor: '#000',
-        shadowOpacity: 0.18,
-        shadowRadius: 9,
-        shadowOffset: { width: 0, height: 3 },
-        elevation: 5,
     },
     providerButtonText: {
-        fontSize: 11,
-        fontWeight: '800',
-        fontFamily: MONO,
+        fontFamily: FONTS.extraBold,
+        fontSize: 12,
         color: colors.text,
-    },
-    locationButton: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: colors.card,
-        shadowColor: '#000',
-        shadowOpacity: 0.18,
-        shadowRadius: 9,
-        shadowOffset: { width: 0, height: 3 },
-        elevation: 5,
     },
     previewCard: {
         position: 'absolute',
-        left: 14,
-        right: 14,
-        bottom: 18,
-        padding: 14,
-        borderRadius: 22,
+        left: 12,
+        right: 12,
+        paddingHorizontal: 16,
+        paddingTop: 8,
+        paddingBottom: 12,
+        borderRadius: 30,
         backgroundColor: colors.card,
-        shadowColor: '#000',
-        shadowOpacity: 0.22,
-        shadowRadius: 14,
-        shadowOffset: { width: 0, height: -2 },
-        elevation: 8,
+    },
+    grabber: {
+        alignSelf: 'center',
+        width: 36,
+        height: 4,
+        borderRadius: 2,
+        backgroundColor: colors.muted,
+        marginBottom: 10,
     },
     previewTop: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
-    },
-    previewMarker: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: colors.primary,
-    },
-    previewMarkerText: {
-        fontSize: 18,
-        fontWeight: '800',
-        color: colors.white,
+        gap: 12,
     },
     previewCopy: {
         flex: 1,
         minWidth: 0,
     },
     previewName: {
-        fontSize: 14,
-        fontWeight: '800',
+        fontFamily: FONTS.bold,
+        fontSize: 17,
         color: colors.text,
     },
     previewMeta: {
         marginTop: 3,
+        fontFamily: FONTS.regular,
         fontSize: 12,
-        color: colors.textMuted,
-    },
-    previewFreshness: {
-        marginTop: 3,
-        fontSize: 11,
-        color: colors.textMuted,
-    },
-    previewTrust: {
-        marginTop: 12,
-        fontSize: 11,
         color: colors.textMuted,
     },
     closePreview: {
@@ -653,76 +671,105 @@ const createStyles = (colors: ThemeColors, topInset: number) => StyleSheet.creat
         borderRadius: 16,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: colors.muted,
+        backgroundColor: colors.surfaceMuted,
+    },
+    trustRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        marginTop: 12,
+        padding: 10,
+        borderRadius: 18,
+        backgroundColor: colors.surfaceMuted,
+    },
+    trustCopy: {
+        flex: 1,
+        minWidth: 0,
+    },
+    previewTrust: {
+        fontFamily: FONTS.medium,
+        fontSize: 12,
+        color: colors.text,
+    },
+    previewFreshness: {
+        marginTop: 2,
+        fontFamily: FONTS.regular,
+        fontSize: 11,
+        color: colors.textMuted,
     },
     previewActions: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        marginTop: 10,
+        marginTop: 12,
+    },
+    roundAction: {
+        width: 44,
+        height: 44,
+        borderRadius: 16,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: colors.surfaceMuted,
     },
     confirmButton: {
         flexDirection: 'row',
         alignItems: 'center',
+        justifyContent: 'center',
         gap: 5,
-        paddingHorizontal: 10,
-        paddingVertical: 7,
-        borderRadius: 10,
-        backgroundColor: colors.primary + '12',
+        minHeight: 44,
+        paddingHorizontal: 13,
+        borderRadius: 16,
+        backgroundColor: colors.primarySoft,
     },
     confirmButtonText: {
+        fontFamily: FONTS.semibold,
         fontSize: 12,
-        fontWeight: '700',
         color: colors.primary,
-    },
-    reportButton: {
-        paddingHorizontal: 10,
-        paddingVertical: 7,
-        borderRadius: 10,
-        backgroundColor: colors.background,
-    },
-    reportButtonText: {
-        fontSize: 12,
-        fontWeight: '600',
-        color: colors.textMuted,
-    },
-    previewBottom: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        marginTop: 12,
     },
     detailsButton: {
         flex: 1,
-        minHeight: 42,
+        minHeight: 44,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 8,
-        borderRadius: 14,
-        backgroundColor: colors.primary,
+        gap: 7,
+        borderRadius: 16,
+        backgroundColor: colors.accent,
     },
     detailsButtonText: {
+        fontFamily: FONTS.bold,
         fontSize: 13,
-        fontWeight: '800',
-        color: colors.white,
+        color: colors.onAccent,
+    },
+    correctLink: {
+        alignSelf: 'center',
+        marginTop: 10,
+        paddingVertical: 2,
+    },
+    correctLinkText: {
+        fontFamily: FONTS.medium,
+        fontSize: 12,
+        color: colors.textMuted,
     },
     errorPill: {
         position: 'absolute',
-        bottom: 24,
+        bottom: navBottom,
         alignSelf: 'center',
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        paddingHorizontal: 14,
+        paddingHorizontal: 16,
         paddingVertical: 10,
         borderRadius: 999,
         backgroundColor: colors.danger,
     },
+    errorPillRaised: {
+        bottom: navBottom + 232,
+    },
     errorPillText: {
-        color: colors.white,
+        fontFamily: FONTS.semibold,
+        color: colors.card,
         fontSize: 12,
-        fontWeight: '700',
     },
     disabled: {
         opacity: 0.5,

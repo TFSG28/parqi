@@ -20,6 +20,7 @@ import { useAuth } from '../src/context/AuthContext';
 import type { MapProvider } from '../src/components/AppMap';
 import { ApiError, parkingApi } from '../src/lib/api';
 import { formatScore, STATUS_META, TYPE_META } from '../src/lib/geo';
+import { FONTS, softShadow } from '../src/theme/design';
 import type { ThemeColors } from '../src/theme/colors';
 import type { ParkingSpot, ParkingSuggestion } from '../src/types/parking';
 
@@ -147,7 +148,7 @@ export default function AdminScreen() {
 
     const modalHint = pendingAction?.action === 'APPROVE'
         ? 'Motivo (opcional):'
-        : 'Motivo (recomendado — o autor recebe-o na notificação):';
+        : 'Motivo (recomendado, o autor recebe-o na notificação):';
 
     let content: JSX.Element | JSX.Element[] | null = null;
     if (loading) {
@@ -269,7 +270,11 @@ export default function AdminScreen() {
 
     return (
         <View style={styles.container}>
-            <View style={styles.providerCard}>
+            <View style={styles.headingRow}>
+                <Text style={styles.heading}>Moderação</Text>
+                <Text style={styles.headingCount}>{queue.length + suggestions.length} por decidir</Text>
+            </View>
+            <View style={[styles.providerCard, softShadow(colors.shadow, 'card')]}>
                 <View style={styles.providerCopy}>
                     <Text style={styles.providerTitle}>Motor do mapa</Text>
                     <Text style={styles.providerHint}>Escolhe o mapa neste dispositivo. OSM funciona sempre; Mapbox requer development build e token.</Text>
@@ -278,7 +283,7 @@ export default function AdminScreen() {
                     value={mapProvider === 'mapbox'}
                     onValueChange={changeMapProvider}
                     disabled={user?.role !== 'ADMIN'}
-                    trackColor={{ false: colors.border, true: colors.primary + '66' }}
+                    trackColor={{ false: colors.muted, true: colors.primary + '99' }}
                     thumbColor={mapProvider === 'mapbox' ? colors.primary : colors.textMuted}
                     accessibilityLabel="Alternar entre OpenStreetMap e Mapbox"
                 />
@@ -301,7 +306,7 @@ export default function AdminScreen() {
                             <Text style={styles.modalHint}>
                                 {pendingAction?.action === 'APPROVE'
                                     ? 'Motivo (opcional):'
-                                    : 'Motivo (recomendado — o autor recebe-o na notificação):'}
+                                    : 'Motivo (recomendado, o autor recebe-o na notificação):'}
                             </Text>
                             <TextInput
                                 style={styles.modalInput}
@@ -347,13 +352,30 @@ const createStyles = (colors: ThemeColors) =>
             flex: 1,
             backgroundColor: colors.background,
         },
+        headingRow: {
+            flexDirection: 'row',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            paddingHorizontal: 20,
+            paddingTop: 10,
+        },
+        heading: {
+            fontFamily: FONTS.condensed,
+            fontSize: 32,
+            lineHeight: 34,
+            color: colors.text,
+        },
+        headingCount: {
+            fontFamily: FONTS.regular,
+            fontSize: 12,
+            color: colors.textMuted,
+            marginBottom: 5,
+        },
         providerCard: {
-            margin: 16,
-            marginBottom: 0,
+            marginHorizontal: 20,
+            marginTop: 12,
             padding: 14,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: colors.border,
+            borderRadius: 22,
             backgroundColor: colors.card,
             flexDirection: 'row',
             alignItems: 'center',
@@ -365,22 +387,25 @@ const createStyles = (colors: ThemeColors) =>
         },
         providerTitle: {
             color: colors.text,
+            fontFamily: FONTS.semibold,
             fontSize: 14,
-            fontWeight: '700',
         },
         providerHint: {
             color: colors.textMuted,
+            fontFamily: FONTS.regular,
             fontSize: 11,
             lineHeight: 16,
         },
         tabs: {
             flexDirection: 'row',
+            flexWrap: 'wrap',
             gap: 8,
-            padding: 16,
-            paddingBottom: 0,
+            paddingHorizontal: 20,
+            paddingTop: 14,
         },
         content: {
-            padding: 16,
+            paddingHorizontal: 20,
+            paddingTop: 12,
             gap: 10,
             paddingBottom: 40,
         },
@@ -391,14 +416,15 @@ const createStyles = (colors: ThemeColors) =>
             textAlign: 'center',
             color: colors.textMuted,
             marginTop: 40,
+            fontFamily: FONTS.medium,
+            fontSize: 13,
         },
         card: {
             backgroundColor: colors.card,
-            borderRadius: 16,
-            padding: 14,
-            borderWidth: 1,
-            borderColor: colors.border,
+            borderRadius: 22,
+            padding: 16,
             gap: 8,
+            ...softShadow(colors.shadow, 'card'),
         },
         cardHeader: {
             flexDirection: 'row',
@@ -408,23 +434,26 @@ const createStyles = (colors: ThemeColors) =>
         },
         cardTitle: {
             flex: 1,
+            fontFamily: FONTS.bold,
             fontSize: 15,
-            fontWeight: '700',
             color: colors.text,
         },
         cardMeta: {
+            fontFamily: FONTS.regular,
             fontSize: 12,
             color: colors.textMuted,
         },
         status: {
+            fontFamily: FONTS.semibold,
             fontSize: 12,
-            fontWeight: '700',
         },
         summaryLine: {
+            fontFamily: FONTS.regular,
             fontSize: 13,
             color: colors.text,
         },
         reasonText: {
+            fontFamily: FONTS.regular,
             fontSize: 12,
             color: colors.textMuted,
             fontStyle: 'italic',
@@ -432,46 +461,47 @@ const createStyles = (colors: ThemeColors) =>
         cardActions: {
             flexDirection: 'row',
             gap: 8,
-            marginTop: 2,
+            marginTop: 4,
         },
         viewButton: {
             flexDirection: 'row',
             alignItems: 'center',
             gap: 4,
-            paddingHorizontal: 10,
-            paddingVertical: 7,
-            borderRadius: 8,
-            borderWidth: 1,
-            borderColor: colors.border,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: 999,
+            backgroundColor: colors.surfaceMuted,
         },
         viewText: {
             color: colors.primary,
+            fontFamily: FONTS.semibold,
             fontSize: 12,
-            fontWeight: '600',
         },
         approveButton: {
             flex: 1,
             alignItems: 'center',
-            paddingVertical: 7,
-            borderRadius: 8,
-            backgroundColor: colors.success + '1A',
+            justifyContent: 'center',
+            paddingVertical: 8,
+            borderRadius: 999,
+            backgroundColor: colors.successSoft,
         },
         approveText: {
             color: colors.success,
+            fontFamily: FONTS.semibold,
             fontSize: 12,
-            fontWeight: '700',
         },
         rejectButton: {
             flex: 1,
             alignItems: 'center',
-            paddingVertical: 7,
-            borderRadius: 8,
-            backgroundColor: colors.danger + '1A',
+            justifyContent: 'center',
+            paddingVertical: 8,
+            borderRadius: 999,
+            backgroundColor: colors.dangerSoft,
         },
         rejectText: {
             color: colors.danger,
+            fontFamily: FONTS.semibold,
             fontSize: 12,
-            fontWeight: '700',
         },
         banRow: {
             flexDirection: 'row',
@@ -482,8 +512,8 @@ const createStyles = (colors: ThemeColors) =>
         },
         banText: {
             color: colors.danger,
+            fontFamily: FONTS.medium,
             fontSize: 12,
-            fontWeight: '600',
             textDecorationLine: 'underline',
         },
         modalBackdrop: {
@@ -492,30 +522,33 @@ const createStyles = (colors: ThemeColors) =>
             justifyContent: 'flex-end',
         },
         modalCard: {
-            backgroundColor: colors.card,
-            borderTopLeftRadius: 20,
-            borderTopRightRadius: 20,
+            backgroundColor: colors.background,
+            borderTopLeftRadius: 32,
+            borderTopRightRadius: 32,
             padding: 20,
             gap: 12,
             paddingBottom: 32,
         },
         modalTitle: {
-            fontSize: 16,
-            fontWeight: '700',
+            fontFamily: FONTS.bold,
+            fontSize: 18,
             color: colors.text,
         },
         modalHint: {
+            fontFamily: FONTS.regular,
             fontSize: 13,
             color: colors.textMuted,
         },
         modalInput: {
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 12,
-            padding: 12,
-            minHeight: 70,
+            borderRadius: 16,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+            minHeight: 80,
             textAlignVertical: 'top',
             color: colors.text,
+            backgroundColor: colors.card,
+            fontFamily: FONTS.regular,
+            fontSize: 14,
         },
         modalActions: {
             flexDirection: 'row',
@@ -525,31 +558,32 @@ const createStyles = (colors: ThemeColors) =>
         modalCancel: {
             paddingVertical: 12,
             paddingHorizontal: 16,
-            borderRadius: 12,
+            borderRadius: 16,
+            backgroundColor: colors.card,
         },
         modalCancelText: {
             color: colors.textMuted,
-            fontWeight: '600',
+            fontFamily: FONTS.semibold,
         },
         modalApprove: {
             backgroundColor: colors.success,
             paddingVertical: 12,
             paddingHorizontal: 20,
-            borderRadius: 12,
+            borderRadius: 16,
         },
         modalApproveText: {
             color: colors.white,
-            fontWeight: '700',
+            fontFamily: FONTS.bold,
         },
         modalReject: {
             backgroundColor: colors.danger,
             paddingVertical: 12,
             paddingHorizontal: 20,
-            borderRadius: 12,
+            borderRadius: 16,
         },
         modalRejectText: {
             color: colors.white,
-            fontWeight: '700',
+            fontFamily: FONTS.bold,
         },
         disabled: {
             opacity: 0.5,

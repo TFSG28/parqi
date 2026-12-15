@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
     ActivityIndicator,
     Alert,
@@ -21,7 +22,7 @@ import { useFavorites } from '../../src/context/FavoritesContext';
 import { useTheme } from '../../src/context/ThemeContext';
 import { ApiError, authApi, parkingApi } from '../../src/lib/api';
 import { formatScore } from '../../src/lib/geo';
-import { alpha10, MONO, PALETTE, themedText } from '../../src/theme/design';
+import { alpha10, FONTS, PALETTE, softShadow, themedText } from '../../src/theme/design';
 import type { ThemeColors } from '../../src/theme/colors';
 import type { ContributorStats } from '../../src/types/parking';
 
@@ -79,7 +80,9 @@ export default function ProfileScreen() {
     const { user, logout } = useAuth();
     const { favorites } = useFavorites();
     const { colors, resolvedScheme } = useTheme();
-    const styles = useMemo(() => createStyles(colors), [colors]);
+    const insets = useSafeAreaInsets();
+    const navBottom = 66 + Math.max(insets.bottom, 10) + 12;
+    const styles = useMemo(() => createStyles(colors, navBottom), [colors, navBottom]);
     const [loggingOut, setLoggingOut] = useState(false);
     const [stats, setStats] = useState<ContributorStats | null>(null);
     const [statsLoading, setStatsLoading] = useState(false);
@@ -169,7 +172,7 @@ export default function ProfileScreen() {
             { label: 'Locais adicionados', value: String(stats.total), color: colors.primary },
             { label: 'Verificados', value: String(stats.approved), color: colors.success },
             { label: 'Votos dados', value: String(stats.votesGiven), color: colors.text },
-            { label: 'Taxa de aprovação', value: `${Math.round(stats.approvedRate)}%`, color: PALETTE.amberDeep },
+            { label: 'Taxa de aprovação', value: `${Math.round(stats.approvedRate)}%`, color: colors.warning },
         ]
         : [];
 
@@ -181,51 +184,119 @@ export default function ProfileScreen() {
                     <Pressable
                         style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
                         onPress={() => router.push('/admin')}
+                        accessibilityRole="button"
                         accessibilityLabel="Administração"
                     >
-                        <Ionicons name="settings-outline" size={16} color={colors.textMuted} />
+                        <Ionicons name="settings-outline" size={17} color={colors.text} />
                     </Pressable>
                 )}
             </View>
 
             <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-                {/* Avatar + nome, como no design v2 */}
-                <View style={styles.identity}>
-                    <View style={styles.avatar}>
-                        {user ? (
-                            <Text style={styles.avatarText}>{initialsOf(user.name) || '?'}</Text>
-                        ) : (
-                            <Ionicons name="person" size={26} color={colors.white} />
-                        )}
+                <View style={styles.identityCard}>
+                    <View style={styles.identityTop}>
+                        <View style={styles.avatar}>
+                            {user ? (
+                                <Text style={styles.avatarText}>{initialsOf(user.name) || '?'}</Text>
+                            ) : (
+                                <Ionicons name="person" size={26} color={colors.white} />
+                            )}
+                        </View>
+                        <View style={styles.identityInfo}>
+                            <Text style={styles.name} numberOfLines={2}>
+                                {user ? user.name : 'Sem sessão iniciada'}
+                            </Text>
+                            {user ? (
+                                <>
+                                    <Text style={styles.handle} numberOfLines={1}>{handle}</Text>
+                                    <View style={styles.trustPill}>
+                                        <Ionicons name="shield-checkmark" size={12} color={colors.white} />
+                                        <Text style={styles.trustPillText}>{level}</Text>
+                                    </View>
+                                </>
+                            ) : (
+                                <Text style={styles.handle}>
+                                    Entra para votar e adicionar estacionamentos.
+                                </Text>
+                            )}
+                        </View>
                     </View>
-                    <View style={styles.identityInfo}>
-                        <Text style={styles.name} numberOfLines={2}>{user ? user.name : 'Sem sessão iniciada'}</Text>
-                        {user ? (
-                            <>
-                                <Text style={styles.handle} numberOfLines={1}>{handle}</Text>
-                                <View style={styles.trustPill}>
-                                    <Ionicons name="shield-checkmark" size={12} color={colors.primary} />
-                                    <Text style={styles.trustPillText}>{level}</Text>
+
+                    {user && (
+                        <View style={styles.heroStats}>
+                            {[
+                                { label: 'Locais', value: stats ? String(stats.total) : '—' },
+                                { label: 'Verificados', value: stats ? String(stats.approved) : '—' },
+                                { label: 'Votos', value: stats ? String(stats.votesGiven) : '—' },
+                            ].map(({ label: l, value }, i) => (
+                                <View key={l} style={[styles.heroStat, i > 0 && styles.heroStatDivided]}>
+                                    <Text style={styles.heroStatValue}>{value}</Text>
+                                    <Text style={styles.heroStatLabel}>{l}</Text>
                                 </View>
-                            </>
-                        ) : (
-                            <Text style={styles.handle}>Entra para votar e adicionar estacionamentos.</Text>
-                        )}
-                    </View>
+                            ))}
+                        </View>
+                    )}
                 </View>
 
                 {!user && (
                     <Pressable
-                        style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                        style={({ pressed }) => [
+                            styles.primaryBtn,
+                            softShadow(colors.accent, 'raised'),
+                            pressed && styles.pressed,
+                        ]}
                         onPress={() => router.push('/login')}
                     >
                         <Text style={styles.primaryBtnText}>Entrar ou criar conta</Text>
+                        <Ionicons name="arrow-forward" size={17} color={colors.onAccent} />
                     </Pressable>
                 )}
 
-                {/* Favoritos guardados no dispositivo */}
+                <View style={styles.quickRow}>
+                    <Pressable
+                        style={({ pressed }) => [
+                            styles.quickCard,
+                            softShadow(colors.shadow, 'card'),
+                            pressed && styles.pressed,
+                        ]}
+                        onPress={() => router.push('/add')}
+                    >
+                        <View style={[styles.quickIcon, { backgroundColor: colors.accentSoft }]}>
+                            <Ionicons name="add" size={20} color={colors.accent} />
+                        </View>
+                        <Text style={styles.quickLabel}>Adicionar local</Text>
+                    </Pressable>
+                    <Pressable
+                        style={({ pressed }) => [
+                            styles.quickCard,
+                            softShadow(colors.shadow, 'card'),
+                            pressed && styles.pressed,
+                        ]}
+                        onPress={() => router.push('/')}
+                    >
+                        <View style={[styles.quickIcon, { backgroundColor: colors.primarySoft }]}>
+                            <Ionicons name="map-outline" size={20} color={colors.primary} />
+                        </View>
+                        <Text style={styles.quickLabel}>Ver mapa</Text>
+                    </Pressable>
+                </View>
+
+                {user && statCards.length > 0 && (
+                    <View style={styles.statsGrid}>
+                        {statCards.map(({ label, value, color }) => (
+                            <View key={label} style={styles.statCard}>
+                                <Text style={[styles.statValue, { color }]}>{value}</Text>
+                                <Text style={styles.statLabel}>{label}</Text>
+                            </View>
+                        ))}
+                    </View>
+                )}
+
                 <View style={styles.card}>
-                    <Text style={styles.sectionLabel}>Favoritos</Text>
+                    <View style={styles.sectionHeader}>
+                        <Text style={styles.sectionLabel}>Favoritos</Text>
+                        <Text style={styles.sectionCount}>{favorites.length}</Text>
+                    </View>
                     {favorites.length === 0 ? (
                         <Text style={styles.favEmpty}>
                             Ainda não guardaste favoritos. Toca no coração de um estacionamento para o
@@ -238,6 +309,7 @@ export default function ProfileScreen() {
                                 style={({ pressed }) => [styles.favRow, pressed && styles.favRowPressed]}
                                 onPress={() => router.push(`/parking/${f.id}`)}
                                 accessibilityRole="button"
+                                accessibilityLabel={`Abrir ${f.name}`}
                             >
                                 <View style={styles.favInfo}>
                                     <Text style={styles.favName} numberOfLines={1}>{f.name}</Text>
@@ -253,7 +325,6 @@ export default function ProfileScreen() {
 
                 {user && (
                     <>
-                        {/* Reputação */}
                         <View style={styles.card}>
                             <View style={styles.repHeader}>
                                 <Text style={styles.sectionLabel}>Reputação</Text>
@@ -284,19 +355,6 @@ export default function ProfileScreen() {
                             )}
                         </View>
 
-                        {/* Stats grid — valores a cores, como no design v2 */}
-                        {statCards.length > 0 && (
-                            <View style={styles.statsGrid}>
-                                {statCards.map(({ label, value, color }) => (
-                                    <View key={label} style={styles.statCard}>
-                                        <Text style={[styles.statValue, { color }]}>{value}</Text>
-                                        <Text style={styles.statLabel}>{label}</Text>
-                                    </View>
-                                ))}
-                            </View>
-                        )}
-
-                        {/* Distintivos */}
                         {badges.length > 0 && (
                             <View style={styles.card}>
                                 <Text style={styles.sectionLabel}>Distintivos</Text>
@@ -317,7 +375,6 @@ export default function ProfileScreen() {
                             </View>
                         )}
 
-                        {/* Privilégios ativos */}
                         {rep?.isTrusted && (
                             <View style={styles.card}>
                                 <Text style={styles.sectionLabel}>Privilégios ativos</Text>
@@ -334,7 +391,6 @@ export default function ProfileScreen() {
                     </>
                 )}
 
-                {/* Ajuda */}
                 <View style={styles.card}>
                     <Text style={styles.sectionLabel}>Ajuda</Text>
                     <Pressable
@@ -343,9 +399,9 @@ export default function ProfileScreen() {
                         onPress={() => setShowOnboarding(true)}
                         hitSlop={8}
                     >
-                        <Ionicons name="eye-outline" size={16} color={colors.textMuted} />
+                        <Ionicons name="eye-outline" size={17} color={colors.textMuted} />
                         <Text style={styles.aboutText}>Ver introdução</Text>
-                        <Ionicons name="chevron-forward" size={13} color={colors.textMuted} />
+                        <Ionicons name="chevron-forward" size={14} color={colors.textMuted} />
                     </Pressable>
                     {FAQ_ITEMS.map((item, i) => (
                         <View key={item.q}>
@@ -355,11 +411,11 @@ export default function ProfileScreen() {
                                 onPress={() => setOpenFaq(openFaq === i ? null : i)}
                                 hitSlop={8}
                             >
-                                <Ionicons name="help-circle-outline" size={16} color={colors.textMuted} />
+                                <Ionicons name="help-circle-outline" size={17} color={colors.textMuted} />
                                 <Text style={styles.aboutText}>{item.q}</Text>
                                 <Ionicons
                                     name={openFaq === i ? 'chevron-up' : 'chevron-down'}
-                                    size={13}
+                                    size={14}
                                     color={colors.textMuted}
                                 />
                             </Pressable>
@@ -368,25 +424,24 @@ export default function ProfileScreen() {
                     ))}
                 </View>
 
-                {/* Legal */}
                 <View style={styles.card}>
                     <Pressable
                         style={({ pressed }) => [styles.aboutRow, pressed && styles.pressed]}
                         accessibilityRole="link"
                         onPress={() => Linking.openURL('https://parqi.pt/termos')}
                     >
-                        <Ionicons name="document-text-outline" size={16} color={colors.textMuted} />
+                        <Ionicons name="document-text-outline" size={17} color={colors.textMuted} />
                         <Text style={styles.aboutText}>Termos e Condições</Text>
-                        <Ionicons name="open-outline" size={13} color={colors.textMuted} />
+                        <Ionicons name="open-outline" size={14} color={colors.textMuted} />
                     </Pressable>
                     <Pressable
                         style={({ pressed }) => [styles.aboutRow, pressed && styles.pressed]}
                         accessibilityRole="link"
                         onPress={() => Linking.openURL('https://parqi.pt/privacidade')}
                     >
-                        <Ionicons name="lock-closed-outline" size={16} color={colors.textMuted} />
+                        <Ionicons name="lock-closed-outline" size={17} color={colors.textMuted} />
                         <Text style={styles.aboutText}>Política de Privacidade</Text>
-                        <Ionicons name="open-outline" size={13} color={colors.textMuted} />
+                        <Ionicons name="open-outline" size={14} color={colors.textMuted} />
                     </Pressable>
                 </View>
 
@@ -401,13 +456,13 @@ export default function ProfileScreen() {
                             onPress={handleLogout}
                             disabled={loggingOut}
                         >
-                            <Ionicons name="log-out-outline" size={16} color={colors.textMuted} />
+                            <Ionicons name="log-out-outline" size={17} color={colors.textMuted} />
                             <Text style={styles.signOutText}>Terminar sessão</Text>
                         </Pressable>
                         <Pressable
                             onPress={() => setDeleteModal(true)}
                             hitSlop={8}
-                            style={({ pressed }) => pressed && styles.pressed}
+                            style={({ pressed }) => [styles.deleteWrap, pressed && styles.pressed]}
                         >
                             <Text style={styles.deleteLink}>Eliminar conta</Text>
                         </Pressable>
@@ -427,7 +482,8 @@ export default function ProfileScreen() {
             {/* Confirmação de eliminação, com palavra-passe */}
             <Modal visible={deleteModal} transparent animationType="slide">
                 <View style={styles.modalBackdrop}>
-                    <View style={styles.modalCard}>
+                    <View style={[styles.modalCard, { paddingBottom: insets.bottom + 20 }]}>
+                        <View style={styles.grabber} />
                         <Text style={styles.modalTitle}>Eliminar conta</Text>
                         <Text style={styles.modalHint}>
                             Isto remove os teus dados pessoais de forma definitiva. As contribuições já
@@ -459,7 +515,7 @@ export default function ProfileScreen() {
                                 disabled={!deletePassword || deleting}
                             >
                                 {deleting ? (
-                                    <ActivityIndicator color={colors.white} />
+                                    <ActivityIndicator color={colors.card} />
                                 ) : (
                                     <Text style={styles.modalDeleteText}>Eliminar conta</Text>
                                 )}
@@ -472,7 +528,7 @@ export default function ProfileScreen() {
     );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors, navBottom: number) =>
     StyleSheet.create({
         container: {
             flex: 1,
@@ -483,21 +539,20 @@ const createStyles = (colors: ThemeColors) =>
             alignItems: 'center',
             justifyContent: 'space-between',
             paddingHorizontal: 16,
-            paddingTop: 12,
+            paddingTop: 6,
             paddingBottom: 8,
         },
         title: {
-            fontSize: 20,
-            fontWeight: '800',
+            fontFamily: FONTS.condensed,
+            fontSize: 32,
+            lineHeight: 34,
             color: colors.text,
         },
         iconBtn: {
-            width: 36,
-            height: 36,
-            borderRadius: 12,
+            width: 40,
+            height: 40,
+            borderRadius: 16,
             backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.border,
             alignItems: 'center',
             justifyContent: 'center',
         },
@@ -506,42 +561,48 @@ const createStyles = (colors: ThemeColors) =>
         },
         content: {
             paddingHorizontal: 16,
-            paddingBottom: 24,
+            paddingBottom: navBottom + 12,
             gap: 12,
         },
-        identity: {
+        identityCard: {
+            backgroundColor: colors.heroBg,
+            borderRadius: 28,
+            padding: 18,
+            overflow: 'hidden',
+        },
+        identityTop: {
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 16,
-            marginTop: 8,
-            marginBottom: 4,
+            gap: 14,
         },
         identityInfo: {
             flex: 1,
             minWidth: 0,
         },
         avatar: {
-            width: 64,
-            height: 64,
-            borderRadius: 16,
-            backgroundColor: colors.primary,
+            width: 62,
+            height: 62,
+            borderRadius: 20,
+            backgroundColor: 'rgba(255,255,255,0.16)',
             alignItems: 'center',
             justifyContent: 'center',
         },
         avatarText: {
-            fontSize: 24,
-            fontWeight: '800',
+            fontFamily: FONTS.extraBold,
+            fontSize: 23,
             color: colors.white,
         },
         name: {
-            fontSize: 20,
-            fontWeight: '800',
-            color: colors.text,
+            fontFamily: FONTS.condensed,
+            fontSize: 27,
+            lineHeight: 29,
+            color: colors.white,
         },
         handle: {
-            fontSize: 14,
-            color: colors.textMuted,
             marginTop: 2,
+            fontFamily: FONTS.regular,
+            fontSize: 13,
+            color: 'rgba(255,255,255,0.78)',
         },
         trustPill: {
             flexDirection: 'row',
@@ -550,68 +611,156 @@ const createStyles = (colors: ThemeColors) =>
             gap: 5,
             marginTop: 8,
             paddingHorizontal: 10,
-            paddingVertical: 4,
+            paddingVertical: 5,
             borderRadius: 999,
-            backgroundColor: colors.primary + '1A',
+            backgroundColor: 'rgba(255,255,255,0.16)',
         },
         trustPillText: {
-            fontSize: 12,
-            fontWeight: '600',
-            color: colors.primary,
+            fontFamily: FONTS.semibold,
+            fontSize: 11,
+            color: colors.white,
+        },
+        heroStats: {
+            flexDirection: 'row',
+            marginTop: 18,
+            paddingTop: 14,
+            borderTopWidth: 1,
+            borderTopColor: 'rgba(255,255,255,0.16)',
+        },
+        heroStat: {
+            flex: 1,
+            alignItems: 'center',
+            gap: 2,
+        },
+        heroStatDivided: {
+            borderLeftWidth: 1,
+            borderLeftColor: 'rgba(255,255,255,0.16)',
+        },
+        heroStatValue: {
+            fontFamily: FONTS.extraBold,
+            fontSize: 20,
+            color: colors.white,
+        },
+        heroStatLabel: {
+            fontFamily: FONTS.regular,
+            fontSize: 11,
+            color: 'rgba(255,255,255,0.72)',
         },
         primaryBtn: {
+            flexDirection: 'row',
             alignItems: 'center',
-            paddingVertical: 14,
-            borderRadius: 16,
-            backgroundColor: colors.primary,
+            justifyContent: 'center',
+            gap: 8,
+            minHeight: 52,
+            borderRadius: 18,
+            backgroundColor: colors.accent,
         },
         primaryBtnText: {
-            fontSize: 14,
-            fontWeight: '600',
-            color: colors.white,
+            fontFamily: FONTS.bold,
+            fontSize: 15,
+            color: colors.onAccent,
+        },
+        quickRow: {
+            flexDirection: 'row',
+            gap: 10,
+        },
+        quickCard: {
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            padding: 14,
+            borderRadius: 20,
+            backgroundColor: colors.card,
+        },
+        quickIcon: {
+            width: 38,
+            height: 38,
+            borderRadius: 13,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        quickLabel: {
+            flex: 1,
+            fontFamily: FONTS.semibold,
+            fontSize: 13,
+            color: colors.text,
         },
         pressed: {
             opacity: 0.85,
             transform: [{ scale: 0.99 }],
         },
-        favEmpty: {
+        statsGrid: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 10,
+        },
+        statCard: {
+            width: '47%',
+            flexGrow: 1,
+            backgroundColor: colors.card,
+            borderRadius: 20,
+            padding: 15,
+        },
+        statValue: {
+            fontFamily: FONTS.extraBold,
+            fontSize: 24,
+            fontVariant: ['tabular-nums'],
+            marginBottom: 2,
+        },
+        statLabel: {
+            fontFamily: FONTS.regular,
+            fontSize: 12,
+            lineHeight: 16,
+            color: colors.textMuted,
+        },
+        card: {
+            backgroundColor: colors.card,
+            borderRadius: 24,
+            padding: 16,
+        },
+        sectionHeader: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+        },
+        sectionLabel: {
+            fontFamily: FONTS.bold,
+            fontSize: 14,
+            color: colors.text,
+            marginBottom: 10,
+        },
+        sectionCount: {
+            fontFamily: FONTS.semibold,
             fontSize: 12,
             color: colors.textMuted,
+        },
+        favEmpty: {
+            fontFamily: FONTS.regular,
+            fontSize: 12,
             lineHeight: 18,
+            color: colors.textMuted,
         },
         favRow: {
             flexDirection: 'row',
             alignItems: 'center',
             gap: 12,
-            paddingVertical: 6,
+            paddingVertical: 8,
         },
         favRowPressed: {
             opacity: 0.7,
         },
         favInfo: {
             flex: 1,
-            gap: 4,
+            gap: 5,
         },
         favName: {
+            fontFamily: FONTS.semibold,
             fontSize: 13,
-            fontWeight: '600',
             color: colors.text,
         },
         favTrust: {
             width: 120,
-        },
-        card: {
-            backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 16,
-            padding: 16,
-        },
-        sectionLabel: {
-            fontSize: 14,
-            fontWeight: '600',
-            color: colors.text,
-            marginBottom: 10,
         },
         repHeader: {
             flexDirection: 'row',
@@ -620,15 +769,14 @@ const createStyles = (colors: ThemeColors) =>
             marginBottom: 10,
         },
         repValue: {
+            fontFamily: FONTS.extraBold,
             fontSize: 28,
-            fontWeight: '800',
-            fontFamily: MONO,
             color: colors.primary,
         },
         repTrack: {
             height: 8,
             borderRadius: 4,
-            backgroundColor: colors.border,
+            backgroundColor: colors.muted,
             overflow: 'hidden',
             marginBottom: 8,
         },
@@ -642,8 +790,8 @@ const createStyles = (colors: ThemeColors) =>
             justifyContent: 'space-between',
         },
         repScaleText: {
+            fontFamily: FONTS.regular,
             fontSize: 10,
-            fontFamily: MONO,
             color: colors.textMuted,
         },
         retry: {
@@ -653,33 +801,9 @@ const createStyles = (colors: ThemeColors) =>
             marginTop: 10,
         },
         retryText: {
+            fontFamily: FONTS.medium,
             fontSize: 12,
             color: colors.primary,
-        },
-        statsGrid: {
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 10,
-        },
-        statCard: {
-            width: '48%',
-            flexGrow: 1,
-            backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 16,
-            padding: 14,
-        },
-        statValue: {
-            fontSize: 24,
-            fontWeight: '800',
-            fontFamily: MONO,
-            marginBottom: 2,
-        },
-        statLabel: {
-            fontSize: 12,
-            color: colors.textMuted,
-            lineHeight: 16,
         },
         badgeRow: {
             flexDirection: 'row',
@@ -691,48 +815,51 @@ const createStyles = (colors: ThemeColors) =>
             alignItems: 'center',
             gap: 6,
             paddingHorizontal: 10,
-            paddingVertical: 5,
+            paddingVertical: 6,
             borderRadius: 999,
         },
         badgeText: {
+            fontFamily: FONTS.semibold,
             fontSize: 12,
-            fontWeight: '600',
         },
         perkRow: {
             flexDirection: 'row',
             alignItems: 'center',
             gap: 12,
-            paddingVertical: 6,
+            paddingVertical: 7,
         },
         perkIcon: {
-            width: 20,
-            height: 20,
-            borderRadius: 10,
-            backgroundColor: colors.primary + '1A',
+            width: 24,
+            height: 24,
+            borderRadius: 9,
+            backgroundColor: colors.primarySoft,
             alignItems: 'center',
             justifyContent: 'center',
         },
         perkText: {
             flex: 1,
+            fontFamily: FONTS.regular,
             fontSize: 13,
             color: colors.textMuted,
         },
         aboutRow: {
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 10,
-            paddingVertical: 8,
+            gap: 11,
+            paddingVertical: 9,
         },
         aboutText: {
             flex: 1,
+            fontFamily: FONTS.medium,
             fontSize: 13,
             color: colors.text,
         },
         faqAnswer: {
+            fontFamily: FONTS.regular,
             fontSize: 12,
-            color: colors.textMuted,
             lineHeight: 18,
-            paddingLeft: 42,
+            color: colors.textMuted,
+            paddingLeft: 43,
             paddingRight: 12,
             paddingBottom: 10,
         },
@@ -741,21 +868,23 @@ const createStyles = (colors: ThemeColors) =>
             alignItems: 'center',
             justifyContent: 'center',
             gap: 8,
-            paddingVertical: 14,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: colors.border,
+            minHeight: 52,
+            borderRadius: 18,
+            backgroundColor: colors.card,
         },
         signOutText: {
+            fontFamily: FONTS.semibold,
             fontSize: 14,
-            fontWeight: '500',
             color: colors.textMuted,
         },
+        deleteWrap: {
+            alignItems: 'center',
+            paddingVertical: 4,
+        },
         deleteLink: {
+            fontFamily: FONTS.medium,
             fontSize: 13,
             color: colors.danger,
-            textAlign: 'center',
-            paddingVertical: 4,
         },
         disabled: {
             opacity: 0.5,
@@ -766,31 +895,40 @@ const createStyles = (colors: ThemeColors) =>
             justifyContent: 'flex-end',
         },
         modalCard: {
-            backgroundColor: colors.card,
-            borderTopLeftRadius: 20,
-            borderTopRightRadius: 20,
-            padding: 20,
+            backgroundColor: colors.background,
+            borderTopLeftRadius: 32,
+            borderTopRightRadius: 32,
+            paddingHorizontal: 20,
+            paddingTop: 10,
             gap: 12,
         },
+        grabber: {
+            alignSelf: 'center',
+            width: 38,
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: colors.muted,
+            marginBottom: 4,
+        },
         modalTitle: {
-            fontSize: 17,
-            fontWeight: '700',
+            fontFamily: FONTS.bold,
+            fontSize: 18,
             color: colors.text,
         },
         modalHint: {
+            fontFamily: FONTS.regular,
             fontSize: 13,
-            color: colors.textMuted,
             lineHeight: 19,
+            color: colors.textMuted,
         },
         modalInput: {
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 10,
-            paddingHorizontal: 12,
-            paddingVertical: 10,
+            borderRadius: 16,
+            paddingHorizontal: 14,
+            paddingVertical: 13,
+            fontFamily: FONTS.medium,
             fontSize: 15,
             color: colors.text,
-            backgroundColor: colors.background,
+            backgroundColor: colors.card,
         },
         modalActions: {
             flexDirection: 'row',
@@ -798,27 +936,28 @@ const createStyles = (colors: ThemeColors) =>
         },
         modalCancel: {
             flex: 1,
+            minHeight: 50,
             alignItems: 'center',
-            paddingVertical: 12,
-            borderRadius: 10,
-            borderWidth: 1,
-            borderColor: colors.border,
+            justifyContent: 'center',
+            borderRadius: 16,
+            backgroundColor: colors.card,
         },
         modalCancelText: {
+            fontFamily: FONTS.semibold,
             fontSize: 14,
-            fontWeight: '600',
             color: colors.text,
         },
         modalDelete: {
             flex: 1,
+            minHeight: 50,
             alignItems: 'center',
-            paddingVertical: 12,
-            borderRadius: 10,
+            justifyContent: 'center',
+            borderRadius: 16,
             backgroundColor: colors.danger,
         },
         modalDeleteText: {
+            fontFamily: FONTS.semibold,
             fontSize: 14,
-            fontWeight: '600',
-            color: colors.white,
+            color: colors.card,
         },
     });
