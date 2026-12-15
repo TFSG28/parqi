@@ -2,23 +2,37 @@ name: Diagnostico de rede
 
 on:
   workflow_dispatch:
+    inputs:
+      env:
+        description: "Environment (qualidade ou producao)"
+        required: true
+        type: choice
+        options:
+          - quality
+          - production
+        default: quality
 
 jobs:
   diag:
     name: Testar saida da API para a base de dados
     runs-on: ubuntu-latest
-    environment: production
-    env:
-      CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
-      CPANEL_USER: ${{ secrets.CPANEL_USER }}
-      CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
-      DEPLOY_PATH: ${{ secrets.CPANEL_DEPLOY_PATH }}
+    environment: ${{ inputs.env }}
     steps:
       - name: Debug
+        env:
+          CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+          CPANEL_USER: ${{ secrets.CPANEL_USER }}
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+          DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH || secrets.CPANEL_DEPLOY_PATH }}
         run: |
           echo "host_len=${#CPANEL_HOST} user_len=${#CPANEL_USER} token_len=${#CPANEL_API_TOKEN} path=${DEPLOY_PATH:+set}"
 
       - name: Testar TCP a partir do servidor
+        env:
+          CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+          CPANEL_USER: ${{ secrets.CPANEL_USER }}
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+          DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH || secrets.CPANEL_DEPLOY_PATH }}
         run: |
           set -euo pipefail
 
