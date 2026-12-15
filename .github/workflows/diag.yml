@@ -12,8 +12,12 @@ jobs:
       CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
       CPANEL_USER: ${{ secrets.CPANEL_USER }}
       CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
-      DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH }}
+      DEPLOY_PATH: ${{ secrets.CPANEL_DEPLOY_PATH }}
     steps:
+      - name: Debug
+        run: |
+          echo "host_len=${#CPANEL_HOST} user_len=${#CPANEL_USER} token_len=${#CPANEL_API_TOKEN} path=${DEPLOY_PATH:+set}"
+
       - name: Testar TCP a partir do servidor
         run: |
           set -euo pipefail
