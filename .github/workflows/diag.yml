@@ -14,7 +14,7 @@ on:
 
 jobs:
   diag:
-    name: Executar via docroot real
+    name: Executar via cron API2
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
     timeout-minutes: 6
@@ -24,94 +24,99 @@ jobs:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
           CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+          DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH || secrets.CPANEL_DEPLOY_PATH }}
         run: |
           set -uo pipefail
 
           API="https://${CPANEL_HOST}:2083/execute"
+          API2="https://${CPANEL_HOST}:2083/json-api/cpanel"
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
           HOME_DIR="/home/${CPANEL_USER}"
 
           KEY="$(openssl rand -hex 16)"
-          FILE="parqi-diag-${KEY}.php"
-          TMP="/tmp/${FILE}"
-          RESIDUALS="parqi-diag-62a7441f5a91ac0189ea61a467068b6e.php parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php"
+          SCRIPT="parqi-diag-${KEY}.sh"
+          OUT="parqi-diag-out-${KEY}.txt"
+          TMP="/tmp/${SCRIPT}"
 
-          cat > "${TMP}" <<PHP
-          <?php
-          if ((isset(\$_GET['k']) ? \$_GET['k'] : '') !== '${KEY}') { http_response_code(404); @unlink(__FILE__); exit; }
-          header('Content-Type: text/plain; charset=utf-8');
-          echo 'docroot=' . (\$_SERVER['DOCUMENT_ROOT'] ?? '') . PHP_EOL;
-          echo 'script=' . (\$_SERVER['SCRIPT_FILENAME'] ?? '') . PHP_EOL;
-          echo 'home_env=' . (getenv('HOME') ?: '') . PHP_EOL;
-          \$ip = @file_get_contents('https://api.ipify.org');
-          echo 'egress_ip=' . (\$ip !== false ? trim(\$ip) : 'unknown') . PHP_EOL;
-          foreach ([12273, 5432, 443, 2083] as \$port) {
-              \$errno = 0; \$errstr = '';
-              \$fp = @fsockopen('188.166.12.146', \$port, \$errno, \$errstr, 8);
-              if (\$fp) { echo 'tcp_' . \$port . '=OK' . PHP_EOL; fclose(\$fp); }
-              else { echo 'tcp_' . \$port . '=FAIL errno=' . \$errno . ' errstr=' . \$errstr . PHP_EOL; }
-          }
-          echo 'host=' . gethostname() . PHP_EOL;
-          // Limpeza: este ficheiro e os residuais conhecidos.
-          \$home = getenv('HOME');
-          if (!\$home && isset(\$_SERVER['DOCUMENT_ROOT'])) {
-              \$dr = \$_SERVER['DOCUMENT_ROOT'];
-              \$home = preg_replace('#/(domains/[^/]+/)?public_html/?$#', '', \$dr);
-          }
-          \$targets = ['parqi-diag-62a7441f5a91ac0189ea61a467068b6e.php', 'parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php'];
-          foreach (\$targets as \$r) {
-              foreach (['', '/public_html', '/domains/wearemateria.com/public_html', '/domains/cesar.wearemateria.com/public_html'] as \$sub) {
-                  if (\$home) { @unlink(\$home . \$sub . '/' . \$r); }
-              }
-          }
-          @unlink(__FILE__);
-          echo 'cleanup_done' . PHP_EOL;
-          PHP
+          cat > "${TMP}" <<SH
+          #!/usr/bin/env bash
+          OUT="${HOME_DIR}/${OUT}"
+          [ -f "\$OUT" ] && exit 0
+          ( sleep 240; rm -f "\$OUT" ) >/dev/null 2>&1 &
+          {
+            echo "date=\$(date -u +%FT%TZ)"
+            echo "host=\$(hostname)"
+            echo "id=\$(id)"
+            echo "egress_ip=\$(curl -s -m 8 https://api.ipify.org || echo unknown)"
+            echo "hostname_I=\$(hostname -I 2>/dev/null)"
+            for port in 12273 5432 443 2083; do
+              if timeout 6 bash -c "cat < /dev/null > /dev/tcp/188.166.12.146/\$port" 2>/dev/null; then
+                echo "tcp_\$port=OK"
+              else
+                echo "tcp_\$port=FAIL rc=\$?"
+              fi
+            done
+            echo "curl_db_begin"
+            curl -s -m 8 -v "http://188.166.12.146:12273/" 2>&1 | head -8
+            echo "curl_db_end"
+            echo "done"
+          } > "\$OUT" 2>&1
+          rm -f "${HOME_DIR}"/public_html/parqi-diag-*.php \\
+                 "${HOME_DIR}"/domains/*/public_html/parqi-diag-*.php \\
+                 "${DEPLOY_PATH:-/nonexistent}"/parqi-diag-*.php \\
+                 "\$0" 2>/dev/null
+          SH
 
-          list_names() {
-            curl -sS -H "${AUTH}" \
-              --data-urlencode "dir=$1" \
-              --data-urlencode "include_hidden=0" \
-              "${API}/Fileman/list_files" 2>/dev/null \
-              | jq -r 'if .status == 1 then (.data[]? | "\(.type)\t\(.file // .name // "?")") else empty end' 2>/dev/null || true
-          }
-          exists_dir() {
-            local st
-            st="$(curl -sS -H "${AUTH}" --data-urlencode "dir=$1" "${API}/Fileman/list_files" 2>/dev/null | jq -r '.status // 0' 2>/dev/null || echo 0)"
-            [ "${st}" = "1" ]
-          }
+          echo "== upload script =="
+          curl -sS -H "${AUTH}" -F "dir=${HOME_DIR}/" -F "overwrite=1" \
+            -F "file-1=@${TMP};filename=${SCRIPT}" \
+            "${API}/Fileman/upload_files" 2>/dev/null \
+            | jq -c '{status, errors, ok: ((.data.uploads // []) | map(.status == 1))}' 2>/dev/null || true
+          echo
 
-          echo "== conteudo de cada domains/<d>/public_html (existente) =="
-          DOMAIN_DIRS="$(list_names "${HOME_DIR}/domains/" | awk -F '\t' '$1=="dir"{print $2}' || true)"
-          TARGETS=("${HOME_DIR}/public_html")
-          for d in ${DOMAIN_DIRS}; do
-            p="${HOME_DIR}/domains/${d}/public_html"
-            echo "-- ${p}"
-            list_names "${p}" | head -15
-            echo
-            if exists_dir "${p}"; then TARGETS+=("${p}"); fi
+          echo "== API2 Cron/add_line =="
+          curl -sS -H "${AUTH}" -X POST \
+            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+            --data-urlencode "cpanel_jsonapi_module=Cron" \
+            --data-urlencode "cpanel_jsonapi_func=add_line" \
+            --data-urlencode "cpanel_jsonapi_apiversion=2" \
+            --data-urlencode "minute=*" \
+            --data-urlencode "hour=*" \
+            --data-urlencode "day=*" \
+            --data-urlencode "month=*" \
+            --data-urlencode "weekday=*" \
+            --data-urlencode "command=bash ${HOME_DIR}/${SCRIPT}" \
+            "${API2}" 2>/dev/null \
+            | jq -c '{type: .cpanelresult.type, error: .cpanelresult.error, data: .cpanelresult.data}' 2>/dev/null || true
+          echo
+
+          echo "== aguardar output (get_file_content) =="
+          GOT=""
+          for i in $(seq 1 14); do
+            sleep 10
+            RESP="$(curl -sS -H "${AUTH}" \
+              --data-urlencode "dir=${HOME_DIR}/" \
+              --data-urlencode "file=${OUT}" \
+              "${API}/Fileman/get_file_content" 2>/dev/null || true)"
+            CONTENT="$(printf '%s' "${RESP}" | jq -r '.data.content // empty' 2>/dev/null || true)"
+            if [ -n "${CONTENT}" ]; then
+              echo "-- output --"
+              printf '%s\n' "${CONTENT}"
+              GOT=1
+              break
+            fi
+            echo "tentativa ${i}: sem output"
           done
+          [ -n "${GOT}" ] || echo "SEM OUTPUT"
 
-          upload() {
-            echo "== upload ${1} =="
-            curl -sS -H "${AUTH}" -F "dir=$1" -F "overwrite=1" \
-              -F "file-1=@${TMP};filename=${FILE}" \
-              "${API}/Fileman/upload_files" 2>/dev/null \
-              | jq -c '{status, errors, ok: ((.data.uploads // []) | map(.status == 1))}' 2>/dev/null || true
-            echo
-          }
-          fetch() {
-            echo "-- GET https://${1}/${FILE}?k=***"
-            curl -sS -m 40 -w '\nhttp_code=%{http_code}\n' "https://${1}/${FILE}?k=${KEY}" 2>/dev/null | head -25
-            echo
-          }
+          echo "== API2 Cron/listcron (para apagar a linha) =="
+          curl -sS -H "${AUTH}" -X POST \
+            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+            --data-urlencode "cpanel_jsonapi_module=Cron" \
+            --data-urlencode "cpanel_jsonapi_func=listcron" \
+            --data-urlencode "cpanel_jsonapi_apiversion=2" \
+            "${API2}" 2>/dev/null \
+            | jq -c '.cpanelresult.data[]? | select(.command | contains("parqi-diag")) | {gid, line, command}' 2>/dev/null || true
+          echo "(se a linha existir, apaga-la no cPanel em Cron Jobs ou correr de novo com delete)"
 
-          for p in "${TARGETS[@]}"; do
-            upload "${p}"
-            fetch "wearemateria.com"
-            fetch "cesar.wearemateria.com"
-          done
-
-          echo "== estado final public_html =="
-          list_names "${HOME_DIR}/public_html/"
           rm -f "${TMP}"
