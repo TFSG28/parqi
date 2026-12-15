@@ -82,7 +82,7 @@ jobs:
           }
 
           echo "== conteudo de cada domains/<d>/public_html (existente) =="
-          DOMAIN_DIRS="$(list_names "${HOME_DIR}/domains/" | awk -F '\t' '$1=="dir"{print $2}' | grep -v wearemateria || true)"
+          DOMAIN_DIRS="$(list_names "${HOME_DIR}/domains/" | awk -F '\t' '$1=="dir"{print $2}' || true)"
           TARGETS=("${HOME_DIR}/public_html")
           for d in ${DOMAIN_DIRS}; do
             p="${HOME_DIR}/domains/${d}/public_html"
