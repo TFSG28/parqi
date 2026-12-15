@@ -14,93 +14,104 @@ on:
 
 jobs:
   diag:
-    name: Descobrir docroots e testar remocao
+    name: Executar via docroot real
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
     timeout-minutes: 6
     steps:
-      - name: Descoberta
+      - name: Testar a partir do servidor
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
           CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
-          DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH || secrets.CPANEL_DEPLOY_PATH }}
         run: |
           set -uo pipefail
 
           API="https://${CPANEL_HOST}:2083/execute"
-          API2="https://${CPANEL_HOST}:2083/json-api/cpanel"
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
           HOME_DIR="/home/${CPANEL_USER}"
 
+          KEY="$(openssl rand -hex 16)"
+          FILE="parqi-diag-${KEY}.php"
+          TMP="/tmp/${FILE}"
+          RESIDUALS="parqi-diag-62a7441f5a91ac0189ea61a467068b6e.php parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php"
+
+          cat > "${TMP}" <<PHP
+          <?php
+          if ((isset(\$_GET['k']) ? \$_GET['k'] : '') !== '${KEY}') { http_response_code(404); @unlink(__FILE__); exit; }
+          header('Content-Type: text/plain; charset=utf-8');
+          echo 'docroot=' . (\$_SERVER['DOCUMENT_ROOT'] ?? '') . PHP_EOL;
+          echo 'script=' . (\$_SERVER['SCRIPT_FILENAME'] ?? '') . PHP_EOL;
+          echo 'home_env=' . (getenv('HOME') ?: '') . PHP_EOL;
+          \$ip = @file_get_contents('https://api.ipify.org');
+          echo 'egress_ip=' . (\$ip !== false ? trim(\$ip) : 'unknown') . PHP_EOL;
+          foreach ([12273, 5432, 443, 2083] as \$port) {
+              \$errno = 0; \$errstr = '';
+              \$fp = @fsockopen('188.166.12.146', \$port, \$errno, \$errstr, 8);
+              if (\$fp) { echo 'tcp_' . \$port . '=OK' . PHP_EOL; fclose(\$fp); }
+              else { echo 'tcp_' . \$port . '=FAIL errno=' . \$errno . ' errstr=' . \$errstr . PHP_EOL; }
+          }
+          echo 'host=' . gethostname() . PHP_EOL;
+          // Limpeza: este ficheiro e os residuais conhecidos.
+          \$home = getenv('HOME');
+          if (!\$home && isset(\$_SERVER['DOCUMENT_ROOT'])) {
+              \$dr = \$_SERVER['DOCUMENT_ROOT'];
+              \$home = preg_replace('#/(domains/[^/]+/)?public_html/?$#', '', \$dr);
+          }
+          \$targets = ['parqi-diag-62a7441f5a91ac0189ea61a467068b6e.php', 'parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php'];
+          foreach (\$targets as \$r) {
+              foreach (['', '/public_html', '/domains/wearemateria.com/public_html', '/domains/cesar.wearemateria.com/public_html'] as \$sub) {
+                  if (\$home) { @unlink(\$home . \$sub . '/' . \$r); }
+              }
+          }
+          @unlink(__FILE__);
+          echo 'cleanup_done' . PHP_EOL;
+          PHP
+
           list_names() {
-            echo "== list ${1} =="
             curl -sS -H "${AUTH}" \
               --data-urlencode "dir=$1" \
               --data-urlencode "include_hidden=0" \
               "${API}/Fileman/list_files" 2>/dev/null \
-              | jq -r '.data[]? | "\(.type)\t\(.file // .name // "?")"' 2>/dev/null \
-              | head -40 || true
+              | jq -r 'if .status == 1 then (.data[]? | "\(.type)\t\(.file // .name // "?")") else empty end' 2>/dev/null || true
+          }
+          exists_dir() {
+            local st
+            st="$(curl -sS -H "${AUTH}" --data-urlencode "dir=$1" "${API}/Fileman/list_files" 2>/dev/null | jq -r '.status // 0' 2>/dev/null || echo 0)"
+            [ "${st}" = "1" ]
+          }
+
+          echo "== conteudo de cada domains/<d>/public_html (existente) =="
+          DOMAIN_DIRS="$(list_names "${HOME_DIR}/domains/" | awk -F '\t' '$1=="dir"{print $2}' | grep -v wearemateria || true)"
+          TARGETS=("${HOME_DIR}/public_html")
+          for d in ${DOMAIN_DIRS}; do
+            p="${HOME_DIR}/domains/${d}/public_html"
+            echo "-- ${p}"
+            list_names "${p}" | head -15
+            echo
+            if exists_dir "${p}"; then TARGETS+=("${p}"); fi
+          done
+
+          upload() {
+            echo "== upload ${1} =="
+            curl -sS -H "${AUTH}" -F "dir=$1" -F "overwrite=1" \
+              -F "file-1=@${TMP};filename=${FILE}" \
+              "${API}/Fileman/upload_files" 2>/dev/null \
+              | jq -c '{status, errors, ok: ((.data.uploads // []) | map(.status == 1))}' 2>/dev/null || true
+            echo
+          }
+          fetch() {
+            echo "-- GET https://${1}/${FILE}?k=***"
+            curl -sS -m 40 -w '\nhttp_code=%{http_code}\n' "https://${1}/${FILE}?k=${KEY}" 2>/dev/null | head -25
             echo
           }
 
-          echo "== chaves de um item de list_files =="
-          curl -sS -H "${AUTH}" \
-            --data-urlencode "dir=${HOME_DIR}/" \
-            "${API}/Fileman/list_files" 2>/dev/null \
-            | jq -c '.data[0] | keys' 2>/dev/null || true
-          echo
+          for p in "${TARGETS[@]}"; do
+            upload "${p}"
+            fetch "wearemateria.com"
+            fetch "cesar.wearemateria.com"
+          done
 
-          list_names "${HOME_DIR}/"
+          echo "== estado final public_html =="
           list_names "${HOME_DIR}/public_html/"
-          list_names "${HOME_DIR}/domains/"
-          list_names "${HOME_DIR}/domains/wearemateria.com/"
-          list_names "${HOME_DIR}/domains/wearemateria.com/public_html/"
-
-          echo "== API2 SubDomain: chaves + entrada apip =="
-          curl -sS -H "${AUTH}" "${API2}?cpanel_jsonapi_user=${CPANEL_USER}&cpanel_jsonapi_module=SubDomain&cpanel_jsonapi_func=listsubdomains&cpanel_jsonapi_apiversion=2" 2>/dev/null \
-            | jq -c '.cpanelresult.data[0] | keys, .cpanelresult.data[]? | select(.domain | test("apip"))' 2>/dev/null || true
-          echo
-
-          echo "== API2 AddonDomain: chaves + entrada wearemateria =="
-          curl -sS -H "${AUTH}" "${API2}?cpanel_jsonapi_user=${CPANEL_USER}&cpanel_jsonapi_module=AddonDomain&cpanel_jsonapi_func=listaddondomains&cpanel_jsonapi_apiversion=2" 2>/dev/null \
-            | jq -c '.cpanelresult.data[0] | keys, .cpanelresult.data[]?' 2>/dev/null || true
-          echo
-
-          echo "== UAPI DomainInfo/list_domains (completo) =="
-          curl -sS -H "${AUTH}" "${API}/DomainInfo/list_domains" 2>/dev/null \
-            | jq -c '.data | keys' 2>/dev/null || true
-          echo
-
-          echo "== get_file_content? (ficheiro residual conhecido) =="
-          curl -sS -H "${AUTH}" \
-            --data-urlencode "dir=${HOME_DIR}/public_html/" \
-            --data-urlencode "file=parqi-diag-62a7441f5a91ac0189ea61a467068b6e.php" \
-            "${API}/Fileman/get_file_content" 2>/dev/null \
-            | jq -c '{status, errors, has_content: ((.data.content // "") | length > 0), content_head: ((.data.content // "")[0:60])}' 2>/dev/null || true
-          echo
-
-          echo "== teste de remocao num dummy =="
-          DUMMY="parqi-deltest-$$.txt"
-          printf 'x' > "/tmp/${DUMMY}"
-          curl -sS -H "${AUTH}" -F "dir=${HOME_DIR}/" -F "overwrite=1" \
-            -F "file-1=@/tmp/${DUMMY};filename=${DUMMY}" \
-            "${API}/Fileman/upload_files" >/dev/null 2>&1 || true
-
-          try_delete() {
-            local label="$1"; local url="$2"; shift 2
-            echo "-- ${label}"
-            curl -sS -H "${AUTH}" "$@" "${url}" 2>/dev/null \
-              | jq -c '{status, errors: (.cpanelresult.error // .errors // null)}' 2>/dev/null || true
-            echo
-          }
-
-          try_delete "UAPI trash_files" "${API}/Fileman/trash_files" \
-            --data-urlencode "sourcefiles=${HOME_DIR}/${DUMMY}"
-          try_delete "UAPI trash_file" "${API}/Fileman/trash_file" \
-            --data-urlencode "sourcefiles=${HOME_DIR}/${DUMMY}"
-          try_delete "API2 deletefile" "${API2}?cpanel_jsonapi_user=${CPANEL_USER}&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=deletefile&cpanel_jsonapi_apiversion=2&dir=${HOME_DIR}/&file=${DUMMY}"
-          try_delete "API2 trash" "${API2}?cpanel_jsonapi_user=${CPANEL_USER}&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=trashfiles&cpanel_jsonapi_apiversion=2&dir=${HOME_DIR}/&file=${DUMMY}"
-
-          list_names "${HOME_DIR}/"
-          rm -f "/tmp/${DUMMY}"
+          rm -f "${TMP}"
