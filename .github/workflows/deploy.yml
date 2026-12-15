@@ -48,6 +48,35 @@ jobs:
   quality-backend:
     name: Backend (lint · test · build)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: parqi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d parqi"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Valores de teste (CI): satisfazem a validação de env.ts (que faz
+      # process.exit(1) sem eles). Os unit specs fazem mock das dependências;
+      # o spec de integração usa apenas a BD local do serviço.
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/parqi?schema=public
+      DATABASE_USER: postgres
+      DATABASE_PASSWORD: postgres
+      DATABASE_NAME: parqi
+      DATABASE_HOST: localhost
+      DATABASE_PORT: "5432"
+      JWT_SECRET: ci-test-secret-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      EMAIL: ci@parqi.pt
+      EMAIL_PASS: ci-password
+      FRONT_URL: http://localhost:3000
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -63,6 +92,16 @@ jobs:
         working-directory: backend
         run: npm ci
 
+      # PostGIS + schema antes dos testes: o spec do user controller é de
+      # integração e usa a BD real; prisma generate precisa de DATABASE_URL.
+      - name: Preparar base de dados (PostGIS + schema)
+        working-directory: backend
+        run: |
+          npm run db-extensions
+          npx prisma db push
+
+      # Chains: prisma generate -> vitest run -> eslint -> tsc.
+      # vitest is scoped to unit specs; Playwright e2e runs separately.
       - name: Lint, test & typecheck
         working-directory: backend
         run: npm run build
@@ -239,11 +278,15 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ needs.set-environment.outputs.env_name }}
     env:
-      CPANEL_HOST: ${{ secrets.BACKEND_CPANEL_HOST }}
-      CPANEL_USER: ${{ secrets.BACKEND_CPANEL_USER }}
-      CPANEL_API_TOKEN: ${{ secrets.BACKEND_CPANEL_API_TOKEN }}
+      # Conta cPanel partilhada (host/user/token); caminho próprio por app.
+      CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+      CPANEL_USER: ${{ secrets.CPANEL_USER }}
+      CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
       DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH }}
       ZIP_FILE: deploy.zip
+      # prisma generate nao liga a BD: so precisa que a variavel exista para o
+      # prisma.config.ts carregar. A URL real e definida no cPanel (runtime).
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/parqi
     steps:
       - name: Checkout
         uses: actions/checkout@v5
