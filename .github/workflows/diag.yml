@@ -14,12 +14,12 @@ on:
 
 jobs:
   diag:
-    name: Sondar portas 10000-30000 no egress
+    name: Confirmar zero residuos
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
-    timeout-minutes: 10
+    timeout-minutes: 4
     steps:
-      - name: Sondar via cron
+      - name: Listar
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
@@ -31,78 +31,11 @@ jobs:
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
           H="/home2/${CPANEL_USER}"
 
-          KEY="$(openssl rand -hex 16)"
-          SCRIPT="zzscan-${KEY}.sh"
-          OUT="zzscan-${KEY}.txt"
-          TMP="/tmp/${SCRIPT}"
-
-          listcron() {
-            curl -sS -H "${AUTH}" -X POST \
-              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
-              --data-urlencode "cpanel_jsonapi_module=Cron" \
-              --data-urlencode "cpanel_jsonapi_func=listcron" \
-              --data-urlencode "cpanel_jsonapi_apiversion=2" "${API2}"
-          }
-
-          cat > "${TMP}" <<SH
-          #!/usr/bin/env bash
-          OUT="${H}/${OUT}"
-          [ -s "\$OUT" ] && exit 0
-          probe() {
-            local p="\$1"
-            if timeout 6 bash -c "cat </dev/null >/dev/tcp/portquiz.net/\$p" 2>/dev/null; then
-              echo "OK \$p"
-            else
-              echo "FAIL \$p"
-            fi
-          }
-          {
-            echo "start=\$(date -u +%FT%TZ) egress=\$(curl -s -m 8 https://api.ipify.org)"
-            for p in 22 25 80 443 465 587 993 2083 3306 5432 8080 8443 \$(seq 10000 500 30000); do
-              probe "\$p"
-              sleep 1
-            done
-            echo done=\$(date -u +%FT%TZ)
-          } > "\$OUT" 2>&1
-          ( sleep 420; rm -f "\$OUT" "\$0" ) >/dev/null 2>&1 &
-          SH
-
-          echo "== upload =="
-          curl -sS -H "${AUTH}" -F "dir=${H}/" -F "overwrite=1" \
-            -F "file-1=@${TMP};filename=${SCRIPT}" \
-            "${API}/Fileman/upload_files" | jq -r '.data.uploads[0].status'
-          echo "== cron =="
-          curl -sS -H "${AUTH}" -X POST \
+          echo "home: $(curl -sS -H "${AUTH}" --data-urlencode "dir=${H}/" "${API}/Fileman/list_files" | jq -r '(.data // [])[] | .file' | grep -Ei 'parqi|zz' | tr '\n' ' ')"
+          echo "public_html: $(curl -sS -H "${AUTH}" --data-urlencode "dir=${H}/public_html/" "${API}/Fileman/list_files" | jq -r '(.data // [])[] | .file' | grep -Ei 'parqi|zz' | tr '\n' ' ')"
+          echo "cron: $(curl -sS -H "${AUTH}" -X POST \
             --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
             --data-urlencode "cpanel_jsonapi_module=Cron" \
-            --data-urlencode "cpanel_jsonapi_func=add_line" \
-            --data-urlencode "cpanel_jsonapi_apiversion=2" \
-            --data-urlencode "minute=*" --data-urlencode "hour=*" \
-            --data-urlencode "day=*" --data-urlencode "month=*" --data-urlencode "weekday=*" \
-            --data-urlencode "command=bash ${H}/${SCRIPT} >/dev/null 2>&1" \
-            "${API2}" | jq -c '.cpanelresult.data'
-
-          echo "== aguardar =="
-          for i in $(seq 1 20); do
-            sleep 10
-            C="$(curl -sS -H "${AUTH}" \
-              --data-urlencode "dir=${H}/" --data-urlencode "file=${OUT}" \
-              "${API}/Fileman/get_file_content" | jq -r '.data.content // empty')"
-            if printf '%s' "${C}" | grep -q '^done='; then
-              echo "$C" | sort -k2 -n
-              break
-            fi
-            echo "tentativa ${i}"
-          done
-
-          echo "== remover cron =="
-          for k in $(listcron | jq -r --arg key "${KEY}" '.cpanelresult.data[]? | select((.command // "") | contains($key)) | .linekey'); do
-            curl -sS -H "${AUTH}" -X POST \
-              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
-              --data-urlencode "cpanel_jsonapi_module=Cron" \
-              --data-urlencode "cpanel_jsonapi_func=remove_line" \
-              --data-urlencode "cpanel_jsonapi_apiversion=2" \
-              --data-urlencode "linekey=${k}" "${API2}" | jq -c '.cpanelresult.data'
-          done
-          echo "cron restante: $(listcron | jq '[.cpanelresult.data[]? | select((.command // "") | test("zzscan"))] | length')"
-          rm -f "${TMP}"
+            --data-urlencode "cpanel_jsonapi_func=listcron" \
+            --data-urlencode "cpanel_jsonapi_apiversion=2" "${API2}" \
+            | jq '[.cpanelresult.data[]? | select((.command // "") | test("parqi|zz"))] | length')"
