@@ -60,7 +60,8 @@ jobs:
 
           curl -sS -H "${AUTH}" -F "dir=${REAL_HOME}/" -F "overwrite=1" \
             -F "file-1=@${TMP};filename=${SCRIPT}" \
-            "${API}/Fileman/upload_files" | jq -c '{ok: ((.data.uploads // []) | map(.status == 1))}'
+            "${API}/Fileman/upload_files" | head -c 300
+          echo
 
           curl -sS -H "${AUTH}" -X POST \
             --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
@@ -70,8 +71,10 @@ jobs:
             --data-urlencode "minute=*" --data-urlencode "hour=*" \
             --data-urlencode "day=*" --data-urlencode "month=*" --data-urlencode "weekday=*" \
             --data-urlencode "command=bash ${REAL_HOME}/${SCRIPT} >/dev/null 2>&1" \
-            "${API2}" | jq -c '.cpanelresult.data'
+            "${API2}" | head -c 300
+          echo
 
+          set +e
           for i in $(seq 1 15); do
             sleep 10
             CONTENT="$(curl -sS -H "${AUTH}" \
