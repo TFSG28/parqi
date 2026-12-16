@@ -14,7 +14,7 @@ on:
 
 jobs:
   diag:
-    name: Testar TCP do servidor da API para a BD
+    name: Distinguir firewall de egress de firewall da BD
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
     timeout-minutes: 10
@@ -35,35 +35,46 @@ jobs:
           OUT="parqi-net-${KEY}.txt"
           TMP="/tmp/${SCRIPT}"
 
-          cat > "${TMP}" <<SH
+          cat > "${TMP}" <<'SH'
           #!/usr/bin/env bash
-          OUT="${REAL_HOME}/${OUT}"
+          OUT="__OUT__"
+          probe() {
+            local host="$1" port="$2"
+            if timeout 8 bash -c "cat < /dev/null > /dev/tcp/${host}/${port}" 2>/dev/null; then
+              echo "ok   ${host}:${port}"
+            else
+              echo "fail ${host}:${port}"
+            fi
+          }
           {
-            echo "start=\$(date -u +%FT%TZ)"
-            echo "egress_ip=\$(curl -s -m 8 https://api.ipify.org || echo unknown)"
-            echo "host=\$(hostname)"
-            for port in 12273 5432 3306 443 2083; do
-              if timeout 8 bash -c "cat < /dev/null > /dev/tcp/188.166.12.146/\$port" 2>/dev/null; then
-                echo "tcp_\$port=OK"
-              else
-                echo "tcp_\$port=FAIL"
-              fi
-            done
-            echo "tcp_188.166.12.146_12273_via_curl:"
-            curl -s -m 8 -v "http://188.166.12.146:12273/" 2>&1 | sed -n '1,6p'
-            echo "dns_db_host=\$(getent hosts 188.166.12.146 || echo none)"
-            echo "done=\$(date -u +%FT%TZ)"
-          } > "\$OUT" 2>&1
+            echo "start=$(date -u +%FT%TZ)"
+            echo "egress_ip=$(curl -s -m 8 https://api.ipify.org || echo unknown)"
+            # controlo: egress normal
+            probe api.github.com 443
+            probe pypi.org 443
+            # portquiz aceita ligacoes em TODAS as portas
+            probe portquiz.net 443
+            probe portquiz.net 12273
+            probe portquiz.net 5432
+            probe portquiz.net 3306
+            # destino real da BD em varias portas
+            probe 188.166.12.146 12273
+            probe 188.166.12.146 5432
+            probe 188.166.12.146 22
+            probe 188.166.12.146 80
+            probe 188.166.12.146 443
+            # outro host publico com 5432 fechado (controlo negativo)
+            probe github.com 12273
+            echo "done=$(date -u +%FT%TZ)"
+          } > "$OUT" 2>&1
           SH
 
-          echo "== upload script =="
+          sed -i "s#__OUT__#${REAL_HOME}/${OUT}#" "${TMP}"
+
           curl -sS -H "${AUTH}" -F "dir=${REAL_HOME}/" -F "overwrite=1" \
             -F "file-1=@${TMP};filename=${SCRIPT}" \
-            "${API}/Fileman/upload_files" \
-            | jq -c '{status, ok: ((.data.uploads // []) | map(.status == 1))}'
-          echo
+            "${API}/Fileman/upload_files" | jq -c '{ok: ((.data.uploads // []) | map(.status == 1))}'
 
-          echo "== add cron =="
           curl -sS -H "${AUTH}" -X POST \
             --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
             --data-urlencode "cpanel_jsonapi_module=Cron" \
@@ -73,34 +84,27 @@ jobs:
             --data-urlencode "day=*" --data-urlencode "month=*" --data-urlencode "weekday=*" \
             --data-urlencode "command=bash ${REAL_HOME}/${SCRIPT} >/dev/null 2>&1" \
             "${API2}" | jq -c '.cpanelresult.data'
-          echo
 
-          echo "== aguardar =="
           for i in $(seq 1 18); do
             sleep 10
             CONTENT="$(curl -sS -H "${AUTH}" \
               --data-urlencode "dir=${REAL_HOME}/" \
               --data-urlencode "file=${OUT}" \
-              "${API}/Fileman/get_file_content" \
-              | jq -r '.data.content // empty')"
+              "${API}/Fileman/get_file_content" | jq -r '.data.content // empty')"
             if printf '%s' "${CONTENT}" | grep -q '^done='; then
               echo "-- resultado --"
               printf '%s\n' "${CONTENT}"
               break
             fi
-            echo "tentativa ${i}: $(printf '%s' "${CONTENT}" | tr '\n' ' ' | cut -c1-80)"
+            echo "tentativa ${i}"
           done
-          echo
 
-          echo "== remover cron =="
           LIST="$(curl -sS -H "${AUTH}" -X POST \
             --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
             --data-urlencode "cpanel_jsonapi_module=Cron" \
             --data-urlencode "cpanel_jsonapi_func=listcron" \
-            --data-urlencode "cpanel_jsonapi_apiversion=2" \
-            "${API2}")"
+            --data-urlencode "cpanel_jsonapi_apiversion=2" "${API2}")"
           for lk in $(printf '%s' "${LIST}" | jq -r --arg k "${KEY}" '.cpanelresult.data[]? | select((.command // "") | contains($k)) | .linekey'); do
-            echo "-- remove_line ${lk}"
             curl -sS -H "${AUTH}" -X POST \
               --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
               --data-urlencode "cpanel_jsonapi_module=Cron" \
@@ -110,7 +114,6 @@ jobs:
               "${API2}" | jq -c '.cpanelresult | {data, error}'
           done
 
-          echo "== neutralizar script e output =="
           : > /tmp/empty.txt
           for f in "${SCRIPT}" "${OUT}"; do
             curl -sS -o /dev/null -w "vazio ${f} -> %{http_code}\n" -H "${AUTH}" \
@@ -118,12 +121,10 @@ jobs:
               -F "file-1=@/tmp/empty.txt;filename=${f}" \
               "${API}/Fileman/upload_files"
           done
-
-          echo "== cron restante com parqi =="
-          curl -sS -H "${AUTH}" -X POST \
+          echo "cron parqi restante: $(curl -sS -H "${AUTH}" -X POST \
             --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
             --data-urlencode "cpanel_jsonapi_module=Cron" \
             --data-urlencode "cpanel_jsonapi_func=listcron" \
-            --data-urlencode "cpanel_jsonapi_apiversion=2" \
-            "${API2}" | jq -r '[.cpanelresult.data[]? | select((.command // "") | test("parqi"))] | length'
+            --data-urlencode "cpanel_jsonapi_apiversion=2" "${API2}" \
+            | jq '[.cpanelresult.data[]? | select((.command // "") | test("parqi"))] | length')"
           rm -f "${TMP}" /tmp/empty.txt
