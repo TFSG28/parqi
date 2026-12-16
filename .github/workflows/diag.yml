@@ -25,43 +25,35 @@ jobs:
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
           CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
         run: |
-          set -uo pipefail
-
           API2="https://${CPANEL_HOST}:2083/json-api/cpanel"
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
 
           api2() {
-            local func="$1"; shift
+            func="$1"; shift
             curl -sS -H "${AUTH}" -X POST \
               --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
               --data-urlencode "cpanel_jsonapi_module=Cron" \
               --data-urlencode "cpanel_jsonapi_func=${func}" \
               --data-urlencode "cpanel_jsonapi_apiversion=2" \
-              "$@" \
-              "${API2}" 2>/dev/null || true
+              "$@" "${API2}" 2>/dev/null
           }
 
-          echo "== linhas atuais =="
+          echo "== listcron (cru) =="
           LIST="$(api2 listcron)"
-          printf '%s' "${LIST}" | jq -c '.cpanelresult.data[]? | {linekey, command}' 2>/dev/null || true
+          echo "${LIST}" | head -c 1500
           echo
+          echo "== linhas parqi =="
+          echo "${LIST}" | jq -c '.cpanelresult.data[]? | {linekey, command}' | grep -i parqi || echo "(nenhuma)"
 
-          KEYS="$(printf '%s' "${LIST}" | jq -r '.cpanelresult.data[]? | select(.command | test("parqi")) | (.linekey // empty)' 2>/dev/null)"
-          if [ -z "${KEYS}" ]; then
-            echo "sem linhas parqi - nada a fazer"
-            exit 0
-          fi
+          KEYS="$(echo "${LIST}" | jq -r '.cpanelresult.data[]? | select(.command | test("parqi")) | (.linekey // empty)' | tr '\n' ' ')"
+          echo "keys: ${KEYS:-<vazio>}"
 
           for k in ${KEYS}; do
-            for f in delete_line del_line remove_line delete deletejob remove; do
-              R="$(api2 "${f}" --data-urlencode "linekey=${k}")"
-              echo "-- ${f} ${k}: $(printf '%s' "${R}" | jq -c '.cpanelresult | {data, error}' 2>/dev/null)"
-              if printf '%s' "${R}" | jq -e '.cpanelresult.error == null or (.cpanelresult.error | length == 0)' >/dev/null 2>&1; then
-                echo "   -> aceite"
-              fi
+            for f in delete_line del_line remove_line delete; do
+              echo "-- ${f} ${k}"
+              api2 "${f}" --data-urlencode "linekey=${k}" | jq -c '.cpanelresult | {data, error}' 2>/dev/null || echo "(sem json)"
             done
           done
-          echo
 
-          echo "== linhas depois =="
+          echo "== depois =="
           api2 listcron | jq -c '.cpanelresult.data[]? | {linekey, command}' 2>/dev/null || true
