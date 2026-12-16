@@ -14,46 +14,116 @@ on:
 
 jobs:
   diag:
-    name: Remover linha de cron temporaria
+    name: Testar TCP do servidor da API para a BD
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Remover cron
+      - name: Executar via cron
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
           CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
         run: |
+          API="https://${CPANEL_HOST}:2083/execute"
           API2="https://${CPANEL_HOST}:2083/json-api/cpanel"
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
+          REAL_HOME="/home2/${CPANEL_USER}"
 
-          api2() {
-            func="$1"; shift
+          KEY="$(openssl rand -hex 16)"
+          SCRIPT="parqi-net-${KEY}.sh"
+          OUT="parqi-net-${KEY}.txt"
+          TMP="/tmp/${SCRIPT}"
+
+          cat > "${TMP}" <<SH
+          #!/usr/bin/env bash
+          OUT="${REAL_HOME}/${OUT}"
+          {
+            echo "start=\$(date -u +%FT%TZ)"
+            echo "egress_ip=\$(curl -s -m 8 https://api.ipify.org || echo unknown)"
+            echo "host=\$(hostname)"
+            for port in 12273 5432 3306 443 2083; do
+              if timeout 8 bash -c "cat < /dev/null > /dev/tcp/188.166.12.146/\$port" 2>/dev/null; then
+                echo "tcp_\$port=OK"
+              else
+                echo "tcp_\$port=FAIL"
+              fi
+            done
+            echo "tcp_188.166.12.146_12273_via_curl:"
+            curl -s -m 8 -v "http://188.166.12.146:12273/" 2>&1 | sed -n '1,6p'
+            echo "dns_db_host=\$(getent hosts 188.166.12.146 || echo none)"
+            echo "done=\$(date -u +%FT%TZ)"
+          } > "\$OUT" 2>&1
+          SH
+
+          echo "== upload script =="
+          curl -sS -H "${AUTH}" -F "dir=${REAL_HOME}/" -F "overwrite=1" \
+            -F "file-1=@${TMP};filename=${SCRIPT}" \
+            "${API}/Fileman/upload_files" \
+            | jq -c '{status, ok: ((.data.uploads // []) | map(.status == 1))}'
+          echo
+
+          echo "== add cron =="
+          curl -sS -H "${AUTH}" -X POST \
+            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+            --data-urlencode "cpanel_jsonapi_module=Cron" \
+            --data-urlencode "cpanel_jsonapi_func=add_line" \
+            --data-urlencode "cpanel_jsonapi_apiversion=2" \
+            --data-urlencode "minute=*" --data-urlencode "hour=*" \
+            --data-urlencode "day=*" --data-urlencode "month=*" --data-urlencode "weekday=*" \
+            --data-urlencode "command=bash ${REAL_HOME}/${SCRIPT} >/dev/null 2>&1" \
+            "${API2}" | jq -c '.cpanelresult.data'
+          echo
+
+          echo "== aguardar =="
+          for i in $(seq 1 18); do
+            sleep 10
+            CONTENT="$(curl -sS -H "${AUTH}" \
+              --data-urlencode "dir=${REAL_HOME}/" \
+              --data-urlencode "file=${OUT}" \
+              "${API}/Fileman/get_file_content" \
+              | jq -r '.data.content // empty')"
+            if printf '%s' "${CONTENT}" | grep -q '^done='; then
+              echo "-- resultado --"
+              printf '%s\n' "${CONTENT}"
+              break
+            fi
+            echo "tentativa ${i}: $(printf '%s' "${CONTENT}" | tr '\n' ' ' | cut -c1-80)"
+          done
+          echo
+
+          echo "== remover cron =="
+          LIST="$(curl -sS -H "${AUTH}" -X POST \
+            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+            --data-urlencode "cpanel_jsonapi_module=Cron" \
+            --data-urlencode "cpanel_jsonapi_func=listcron" \
+            --data-urlencode "cpanel_jsonapi_apiversion=2" \
+            "${API2}")"
+          for lk in $(printf '%s' "${LIST}" | jq -r --arg k "${KEY}" '.cpanelresult.data[]? | select((.command // "") | contains($k)) | .linekey'); do
+            echo "-- remove_line ${lk}"
             curl -sS -H "${AUTH}" -X POST \
               --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
               --data-urlencode "cpanel_jsonapi_module=Cron" \
-              --data-urlencode "cpanel_jsonapi_func=${func}" \
+              --data-urlencode "cpanel_jsonapi_func=remove_line" \
               --data-urlencode "cpanel_jsonapi_apiversion=2" \
-              "$@" "${API2}" 2>/dev/null
-          }
-
-          echo "== listcron (cru) =="
-          LIST="$(api2 listcron)"
-          echo "${LIST}" | head -c 1500
-          echo
-          echo "== linhas parqi =="
-          echo "${LIST}" | jq -c '.cpanelresult.data[]? | {linekey, command}' | grep -i parqi || echo "(nenhuma)"
-
-          KEYS="$(echo "${LIST}" | jq -r '.cpanelresult.data[]? | select(.command | test("parqi")) | (.linekey // empty)' | tr '\n' ' ')"
-          echo "keys: ${KEYS:-<vazio>}"
-
-          for k in ${KEYS}; do
-            for f in delete_line del_line remove_line delete; do
-              echo "-- ${f} ${k}"
-              api2 "${f}" --data-urlencode "linekey=${k}" | jq -c '.cpanelresult | {data, error}' 2>/dev/null || echo "(sem json)"
-            done
+              --data-urlencode "linekey=${lk}" \
+              "${API2}" | jq -c '.cpanelresult | {data, error}'
           done
 
-          echo "== depois =="
-          api2 listcron | jq -c '.cpanelresult.data[]? | {linekey, command}' 2>/dev/null || true
+          echo "== neutralizar script e output =="
+          : > /tmp/empty.txt
+          for f in "${SCRIPT}" "${OUT}"; do
+            curl -sS -o /dev/null -w "vazio ${f} -> %{http_code}\n" -H "${AUTH}" \
+              -F "dir=${REAL_HOME}/" -F "overwrite=1" \
+              -F "file-1=@/tmp/empty.txt;filename=${f}" \
+              "${API}/Fileman/upload_files"
+          done
+
+          echo "== cron restante com parqi =="
+          curl -sS -H "${AUTH}" -X POST \
+            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+            --data-urlencode "cpanel_jsonapi_module=Cron" \
+            --data-urlencode "cpanel_jsonapi_func=listcron" \
+            --data-urlencode "cpanel_jsonapi_apiversion=2" \
+            "${API2}" | jq -r '[.cpanelresult.data[]? | select((.command // "") | test("parqi"))] | length'
+          rm -f "${TMP}" /tmp/empty.txt
