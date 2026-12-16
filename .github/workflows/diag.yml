@@ -14,12 +14,12 @@ on:
 
 jobs:
   diag:
-    name: Confirmar pastas usadas no diagnostico
+    name: Apagar residual na pasta da API
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
-      - name: Listar pastas
+      - name: Limpar
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
@@ -28,12 +28,70 @@ jobs:
         run: |
           set +e
           API="https://${CPANEL_HOST}:2083/execute"
+          API2="https://${CPANEL_HOST}:2083/json-api/cpanel"
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
           H="/home2/${CPANEL_USER}"
 
-          for d in "$H/domains" "$H/domains/wearemateria.com" "$H/domains/wearemateria.com/public_html" \
-                   "$H/domains/cesar.wearemateria.com/public_html" "$H/public_html" "${DEPLOY_PATH:-/x}"; do
-            echo "== $d"
-            curl -sS -H "${AUTH}" --data-urlencode "dir=$d/" "${API}/Fileman/list_files" \
-              | jq -r 'if .status == 1 then ((.data // []) | map(.file) | join(" ")) else "ERRO: " + ((.errors // ["?"]) | join(";")) end'
+          KEY="$(openssl rand -hex 16)"
+          SCRIPT="zz-wipe-${KEY}.sh"
+          TMP="/tmp/${SCRIPT}"
+
+          listcron() {
+            curl -sS -H "${AUTH}" -X POST \
+              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+              --data-urlencode "cpanel_jsonapi_module=Cron" \
+              --data-urlencode "cpanel_jsonapi_func=listcron" \
+              --data-urlencode "cpanel_jsonapi_apiversion=2" "${API2}"
+          }
+          api_residual() {
+            curl -sS -H "${AUTH}" --data-urlencode "dir=${DEPLOY_PATH}/" \
+              "${API}/Fileman/list_files" \
+              | jq -r '(.data // [])[] | .file' | grep -Ei 'parqi|zz-wipe' | tr '\n' ' '
+          }
+
+          cat > "${TMP}" <<SH
+          #!/usr/bin/env bash
+          rm -f "${DEPLOY_PATH}"/parqi-*.php 2>/dev/null
+          rm -f "${H}"/parqi-* "${H}"/zz-* 2>/dev/null
+          rm -f "${H}"/public_html/parqi-* 2>/dev/null
+          rm -f "\$0"
+          SH
+
+          echo "== upload =="
+          curl -sS -H "${AUTH}" -F "dir=${H}/" -F "overwrite=1" \
+            -F "file-1=@${TMP};filename=${SCRIPT}" \
+            "${API}/Fileman/upload_files" | jq -r '.data.uploads[0].status, .data.uploads[0].file'
+          echo "== cron =="
+          curl -sS -H "${AUTH}" -X POST \
+            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+            --data-urlencode "cpanel_jsonapi_module=Cron" \
+            --data-urlencode "cpanel_jsonapi_func=add_line" \
+            --data-urlencode "cpanel_jsonapi_apiversion=2" \
+            --data-urlencode "minute=*" --data-urlencode "hour=*" \
+            --data-urlencode "day=*" --data-urlencode "month=*" --data-urlencode "weekday=*" \
+            --data-urlencode "command=bash ${H}/${SCRIPT} >/dev/null 2>&1" \
+            "${API2}" | jq -c '.cpanelresult.data'
+
+          echo "== aguardar =="
+          for i in $(seq 1 18); do
+            sleep 10
+            LEFT="$(api_residual)"
+            echo "tentativa ${i}: ${LEFT:-<limpo>}"
+            [ -z "${LEFT// }" ] && break
           done
+
+          echo "== remover cron =="
+          for k in $(listcron | jq -r --arg key "${KEY}" '.cpanelresult.data[]? | select((.command // "") | contains($key)) | .linekey'); do
+            curl -sS -H "${AUTH}" -X POST \
+              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+              --data-urlencode "cpanel_jsonapi_module=Cron" \
+              --data-urlencode "cpanel_jsonapi_func=remove_line" \
+              --data-urlencode "cpanel_jsonapi_apiversion=2" \
+              --data-urlencode "linekey=${k}" "${API2}" | jq -c '.cpanelresult.data'
+          done
+
+          echo "== final =="
+          echo "deploy_path: $(api_residual)"
+          echo "home: $(curl -sS -H "${AUTH}" --data-urlencode "dir=${H}/" "${API}/Fileman/list_files" | jq -r '(.data // [])[] | .file' | grep -Ei 'parqi|zz-wipe' | tr '\n' ' ')"
+          echo "cron: $(listcron | jq '[.cpanelresult.data[]? | select((.command // "") | test("parqi|zz-wipe"))] | length')"
+          rm -f "${TMP}"
