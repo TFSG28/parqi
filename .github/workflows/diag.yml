@@ -14,12 +14,12 @@ on:
 
 jobs:
   diag:
-    name: Limpar cron e ler config da API
+    name: Localizar app e config real
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
-    timeout-minutes: 8
+    timeout-minutes: 6
     steps:
-      - name: Limpeza e leitura
+      - name: Leitura
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
@@ -29,101 +29,56 @@ jobs:
           set -uo pipefail
 
           API="https://${CPANEL_HOST}:2083/execute"
-          API2="https://${CPANEL_HOST}:2083/json-api/cpanel"
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
           HOME_DIR="/home/${CPANEL_USER}"
 
-          echo "== cron lines com parqi-diag =="
-          CRON="$(curl -sS -H "${AUTH}" -X POST \
-            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
-            --data-urlencode "cpanel_jsonapi_module=Cron" \
-            --data-urlencode "cpanel_jsonapi_func=listcron" \
-            --data-urlencode "cpanel_jsonapi_apiversion=2" \
-            "${API2}" 2>/dev/null || true)"
-          printf '%s' "${CRON}" | jq -c '.cpanelresult.data[]? | select(.command | test("parqi-diag")) | {linekey, command}' 2>/dev/null || true
-
-          for lk in $(printf '%s' "${CRON}" | jq -r '.cpanelresult.data[]? | select(.command | test("parqi-diag")) | (.linekey // empty)' 2>/dev/null); do
-            echo "-- delete cron linekey=${lk}"
-            curl -sS -H "${AUTH}" -X POST \
-              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
-              --data-urlencode "cpanel_jsonapi_module=Cron" \
-              --data-urlencode "cpanel_jsonapi_func=delete_line" \
-              --data-urlencode "cpanel_jsonapi_apiversion=2" \
-              --data-urlencode "linekey=${lk}" \
-              "${API2}" 2>/dev/null | jq -c '.cpanelresult | {data, error}' 2>/dev/null || true
+          show() {
+            echo "== ${1} =="
+            curl -sS -H "${AUTH}" --data-urlencode "dir=$1" "${API}/Fileman/list_files" 2>/dev/null \
+              | jq -r 'if .status == 1 then (.data[]? | "\(.type)\t\(.file)\t\(.size // "")") else "ERRO: \((.errors // []) | join("; "))" end' 2>/dev/null || true
             echo
-          done
-
-          echo "== estado apos remover cron =="
-          curl -sS -H "${AUTH}" -X POST \
-            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
-            --data-urlencode "cpanel_jsonapi_module=Cron" \
-            --data-urlencode "cpanel_jsonapi_func=listcron" \
-            --data-urlencode "cpanel_jsonapi_apiversion=2" \
-            "${API2}" 2>/dev/null \
-            | jq -c '[.cpanelresult.data[]? | select(.command | test("parqi-diag"))] | length' 2>/dev/null || true
-          echo
-
-          # Neutralizar residuais: sobrescrever com vazio (nao ha delete nesta versao).
-          : > /tmp/empty.txt
-          neutralize() {
-            local dir="$1" file="$2"
-            curl -sS -o /dev/null -w "neutralize ${dir}/${file} -> %{http_code}\n" -H "${AUTH}" \
-              -F "dir=${dir}" -F "overwrite=1" \
-              -F "file-1=@/tmp/empty.txt;filename=${file}" \
-              "${API}/Fileman/upload_files" 2>/dev/null || true
           }
 
-          echo "== neutralizar residuais =="
-          neutralize "${HOME_DIR}/public_html" "parqi-diag-62a7441f5a91ac0189ea61a467068b6e.php"
-          neutralize "${HOME_DIR}/public_html" "parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php"
-          neutralize "${HOME_DIR}/public_html" "parqi-diag-d094aef382d85cbf0a53b9b411506bbf.php"
-          neutralize "${HOME_DIR}/public_html" "parqi-diag-783258315b3b0ea6f08a10e5490f8d8d.php"
-          neutralize "${HOME_DIR}/domains/wearemateria.com/public_html" "parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php"
-          neutralize "${HOME_DIR}/domains/wearemateria.com/public_html" "parqi-diag-783258315b3b0ea6f08a10e5490f8d8d.php"
-          neutralize "${HOME_DIR}/domains/cesar.wearemateria.com/public_html" "parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php"
-          neutralize "${HOME_DIR}/domains/cesar.wearemateria.com/public_html" "parqi-diag-783258315b3b0ea6f08a10e5490f8d8d.php"
-          neutralize "${HOME_DIR}" "parqi-diag-5e1c0dbd574c5f2776c2997354671240.sh"
-          neutralize "${HOME_DIR}" "parqi-diag-0aaa5adf4029761e089464b96dde5eba.sh"
-          echo
+          show "${HOME_DIR}/"
+          show "${DEPLOY_PATH}/"
+          show "${HOME_DIR}/.env.d/"
+          show "${HOME_DIR}/logs/"
 
-          echo "== listar home (confirmar 0 bytes) =="
-          curl -sS -H "${AUTH}" --data-urlencode "dir=${HOME_DIR}/" "${API}/Fileman/list_files" 2>/dev/null \
-            | jq -r '.data[]? | "\(.type)\t\(.file)\t\(.size)"' 2>/dev/null || true
-          echo
-
-          echo "== resumo do .env da API (sem segredos) =="
-          RESP="$(curl -sS -H "${AUTH}" \
-            --data-urlencode "dir=${DEPLOY_PATH}/" \
-            --data-urlencode "file=.env" \
-            "${API}/Fileman/get_file_content" 2>/dev/null || true)"
-          CONTENT="$(printf '%s' "${RESP}" | jq -r '.data.content // empty' 2>/dev/null || true)"
-          if [ -z "${CONTENT}" ]; then
-            echo "sem .env em ${DEPLOY_PATH} (status: $(printf '%s' "${RESP}" | jq -r '.status // "?"' 2>/dev/null))"
-          else
-            printf '%s\n' "${CONTENT}" | awk '
+          redacted_env() {
+            local dir="$1"
+            local resp content
+            resp="$(curl -sS -H "${AUTH}" \
+              --data-urlencode "dir=${dir}/" \
+              --data-urlencode "file=.env" \
+              "${API}/Fileman/get_file_content" 2>/dev/null || true)"
+            content="$(printf '%s' "${resp}" | jq -r '.data.content // empty' 2>/dev/null || true)"
+            if [ -z "${content}" ]; then
+              echo "${dir}/.env -> nao encontrado (status $(printf '%s' "${resp}" | jq -r '.status // "?"' 2>/dev/null))"
+              return 1
+            fi
+            echo "${dir}/.env -> encontrado"
+            printf '%s\n' "${content}" | awk '
               /^[[:space:]]*#/ { next }
               /^[[:space:]]*$/ { next }
               {
-                split($0, kv, "=")
-                k = kv[1]; v = substr($0, length(k) + 2)
+                split($0, kv, "="); k = kv[1]; v = substr($0, length(k) + 2)
                 if (k == "DATABASE_URL") {
-                  # so esquema, host, porta e base - nunca credenciais
-                  url = v
-                  sub(/^[a-z+]+:\/\//, "", url)
-                  sub(/^[^@]*@/, "", url)
-                  printf "%s -> %s\n", k, url
-                } else if (k ~ /^(DATABASE_HOST|DATABASE_PORT|DATABASE_NAME|DATABASE_USER|NODE_ENV|PORT|IP_SERVER|FRONT_URL|PGSSLMODE|DATABASE_SSL)$/) {
-                  printf "%s -> %s\n", k, v
+                  url = v; sub(/^[a-z+]+:\/\//, "", url); sub(/^[^@]*@/, "", url)
+                  printf "  %s -> %s\n", k, url
+                } else if (k ~ /^(DATABASE_HOST|DATABASE_PORT|DATABASE_NAME|DATABASE_USER|NODE_ENV|PORT|IP_SERVER|FRONT_URL|PGSSLMODE|DATABASE_SSL|HOST)$/) {
+                  printf "  %s -> %s\n", k, v
                 } else if (k ~ /(SECRET|PASSWORD|KEY|TOKEN|PASS)/) {
-                  printf "%s -> <%d chars>\n", k, length(v)
+                  printf "  %s -> <%d chars>\n", k, length(v)
                 } else {
-                  printf "%s -> <set:%d>\n", k, length(v)
+                  printf "  %s -> <set:%d>\n", k, length(v)
                 }
-              }' || true
+              }'
             echo
-            echo "-- chaves presentes --"
-            printf '%s\n' "${CONTENT}" | grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' | tr -d '=' | sort | tr '\n' ' '
-            echo
-          fi
-          rm -f /tmp/empty.txt
+            return 0
+          }
+
+          echo "== procurar .env =="
+          for d in "${DEPLOY_PATH}" "${HOME_DIR}" "${HOME_DIR}/backend" "${HOME_DIR}/api" "${HOME_DIR}/app"; do
+            redacted_env "${d}" && FOUND=1 && break
+          done
+          [ "${FOUND:-}" = 1 ] || echo "nenhum .env encontrado nos caminhos testados"
