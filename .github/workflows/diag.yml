@@ -14,93 +14,50 @@ on:
 
 jobs:
   diag:
-    name: Apagar temporarios do diagnostico
+    name: Verificar e fechar limpeza
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
-    timeout-minutes: 10
+    timeout-minutes: 6
     steps:
-      - name: Limpeza final
+      - name: Verificacao final
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
           CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
         run: |
+          set +e
           API="https://${CPANEL_HOST}:2083/execute"
           API2="https://${CPANEL_HOST}:2083/json-api/cpanel"
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
           REAL_HOME="/home2/${CPANEL_USER}"
 
-          KEY="$(openssl rand -hex 16)"
-          SCRIPT="parqi-clean-${KEY}.sh"
-          DONE="parqi-clean-${KEY}.txt"
-          TMP="/tmp/${SCRIPT}"
+          listcron() {
+            curl -sS -H "${AUTH}" -X POST \
+              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+              --data-urlencode "cpanel_jsonapi_module=Cron" \
+              --data-urlencode "cpanel_jsonapi_func=listcron" \
+              --data-urlencode "cpanel_jsonapi_apiversion=2" "${API2}"
+          }
 
-          cat > "${TMP}" <<SH
-          #!/usr/bin/env bash
-          DONE="${REAL_HOME}/${DONE}"
-          {
-            for base in "${REAL_HOME}" "/home/${CPANEL_USER}"; do
-              rm -f "\${base}"/parqi-diag-*.php 2>/dev/null
-              rm -f "\${base}"/parqi-diag-*.sh 2>/dev/null
-              rm -f "\${base}"/parqi-net-*.sh "\${base}"/parqi-net-*.txt 2>/dev/null
-              rm -f "\${base}"/parqi-clean-*.sh 2>/dev/null
-              rm -f "\${base}"/public_html/parqi-diag-*.php 2>/dev/null
-              rm -f "\${base}"/public_html/parqi-diag-*.sh 2>/dev/null
-              for d in "\${base}"/domains/*/public_html; do
-                [ -d "\$d" ] && rm -f "\$d"/parqi-diag-*.php 2>/dev/null
-              done
-            done
-            echo "removidos"
-            echo "restantes:"
-            ls -1 "${REAL_HOME}"/parqi-diag-* "${REAL_HOME}"/parqi-net-* "${REAL_HOME}"/parqi-clean-* 2>/dev/null
-            ls -1 "${REAL_HOME}"/public_html/parqi-* 2>/dev/null
-          } > "\$DONE" 2>&1
-          echo "done" >> "\$DONE"
-          SH
-
-          curl -sS -H "${AUTH}" -F "dir=${REAL_HOME}/" -F "overwrite=1" \
-            -F "file-1=@${TMP};filename=${SCRIPT}" \
-            "${API}/Fileman/upload_files" | head -c 300
+          echo "== ficheiros parqi no home =="
+          curl -sS -H "${AUTH}" --data-urlencode "dir=${REAL_HOME}/" \
+            "${API}/Fileman/list_files" | jq -r '.data[]? | select((.file // "") | test("parqi")) | "\(.type)\t\(.file)\t\(.size)"'
+          echo "(fim)"
           echo
 
-          curl -sS -H "${AUTH}" -X POST \
-            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
-            --data-urlencode "cpanel_jsonapi_module=Cron" \
-            --data-urlencode "cpanel_jsonapi_func=add_line" \
-            --data-urlencode "cpanel_jsonapi_apiversion=2" \
-            --data-urlencode "minute=*" --data-urlencode "hour=*" \
-            --data-urlencode "day=*" --data-urlencode "month=*" --data-urlencode "weekday=*" \
-            --data-urlencode "command=bash ${REAL_HOME}/${SCRIPT} >/dev/null 2>&1" \
-            "${API2}" | head -c 300
-          echo
-
-          set +e
-          for i in $(seq 1 15); do
-            sleep 10
-            CONTENT="$(curl -sS -H "${AUTH}" \
-              --data-urlencode "dir=${REAL_HOME}/" \
-              --data-urlencode "file=${DONE}" \
-              "${API}/Fileman/get_file_content" | jq -r '.data.content // empty')"
-            if printf '%s' "${CONTENT}" | grep -q '^done'; then
-              echo "-- limpeza --"
-              printf '%s\n' "${CONTENT}"
-              break
-            fi
-            echo "tentativa ${i}"
-          done
-
-          LIST="$(curl -sS -H "${AUTH}" -X POST \
-            --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
-            --data-urlencode "cpanel_jsonapi_module=Cron" \
-            --data-urlencode "cpanel_jsonapi_func=listcron" \
-            --data-urlencode "cpanel_jsonapi_apiversion=2" "${API2}")"
-          for lk in $(printf '%s' "${LIST}" | jq -r --arg k "${KEY}" '.cpanelresult.data[]? | select((.command // "") | contains($k)) | .linekey'); do
+          echo "== linekeys de cron com parqi =="
+          KEYS="$(listcron | jq -r '.cpanelresult.data[]? | select((.command // "") | test("parqi")) | .linekey')"
+          echo "keys: ${KEYS:-<vazio>}"
+          for k in ${KEYS}; do
+            echo "-- remove_line ${k}"
             curl -sS -H "${AUTH}" -X POST \
               --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
               --data-urlencode "cpanel_jsonapi_module=Cron" \
               --data-urlencode "cpanel_jsonapi_func=remove_line" \
               --data-urlencode "cpanel_jsonapi_apiversion=2" \
-              --data-urlencode "linekey=${lk}" \
-              "${API2}" | jq -c '.cpanelresult | {data, error}'
+              --data-urlencode "linekey=${k}" "${API2}" | head -c 200
+            echo
           done
-          rm -f "${TMP}"
+
+          echo "== cron parqi restante =="
+          listcron | jq '[.cpanelresult.data[]? | select((.command // "") | test("parqi"))] | length'
