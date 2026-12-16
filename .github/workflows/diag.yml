@@ -14,12 +14,12 @@ on:
 
 jobs:
   diag:
-    name: Executar via cron API2
+    name: Limpar cron e ler config da API
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
-      - name: Testar a partir do servidor
+      - name: Limpeza e leitura
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
@@ -33,90 +33,97 @@ jobs:
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
           HOME_DIR="/home/${CPANEL_USER}"
 
-          KEY="$(openssl rand -hex 16)"
-          SCRIPT="parqi-diag-${KEY}.sh"
-          OUT="parqi-diag-out-${KEY}.txt"
-          TMP="/tmp/${SCRIPT}"
-
-          cat > "${TMP}" <<SH
-          #!/usr/bin/env bash
-          OUT="${HOME_DIR}/${OUT}"
-          [ -f "\$OUT" ] && exit 0
-          ( sleep 240; rm -f "\$OUT" ) >/dev/null 2>&1 &
-          {
-            echo "date=\$(date -u +%FT%TZ)"
-            echo "host=\$(hostname)"
-            echo "id=\$(id)"
-            echo "egress_ip=\$(curl -s -m 8 https://api.ipify.org || echo unknown)"
-            echo "hostname_I=\$(hostname -I 2>/dev/null)"
-            for port in 12273 5432 443 2083; do
-              if timeout 6 bash -c "cat < /dev/null > /dev/tcp/188.166.12.146/\$port" 2>/dev/null; then
-                echo "tcp_\$port=OK"
-              else
-                echo "tcp_\$port=FAIL rc=\$?"
-              fi
-            done
-            echo "curl_db_begin"
-            curl -s -m 8 -v "http://188.166.12.146:12273/" 2>&1 | head -8
-            echo "curl_db_end"
-            echo "done"
-          } > "\$OUT" 2>&1
-          rm -f "${HOME_DIR}"/public_html/parqi-diag-*.php \\
-                 "${HOME_DIR}"/domains/*/public_html/parqi-diag-*.php \\
-                 "${DEPLOY_PATH:-/nonexistent}"/parqi-diag-*.php \\
-                 "\$0" 2>/dev/null
-          SH
-
-          echo "== upload script =="
-          curl -sS -H "${AUTH}" -F "dir=${HOME_DIR}/" -F "overwrite=1" \
-            -F "file-1=@${TMP};filename=${SCRIPT}" \
-            "${API}/Fileman/upload_files" 2>/dev/null \
-            | jq -c '{status, errors, ok: ((.data.uploads // []) | map(.status == 1))}' 2>/dev/null || true
-          echo
-
-          echo "== API2 Cron/add_line =="
-          curl -sS -H "${AUTH}" -X POST \
+          echo "== cron lines com parqi-diag =="
+          CRON="$(curl -sS -H "${AUTH}" -X POST \
             --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
             --data-urlencode "cpanel_jsonapi_module=Cron" \
-            --data-urlencode "cpanel_jsonapi_func=add_line" \
+            --data-urlencode "cpanel_jsonapi_func=listcron" \
             --data-urlencode "cpanel_jsonapi_apiversion=2" \
-            --data-urlencode "minute=*" \
-            --data-urlencode "hour=*" \
-            --data-urlencode "day=*" \
-            --data-urlencode "month=*" \
-            --data-urlencode "weekday=*" \
-            --data-urlencode "command=bash ${HOME_DIR}/${SCRIPT}" \
-            "${API2}" 2>/dev/null \
-            | jq -c '{type: .cpanelresult.type, error: .cpanelresult.error, data: .cpanelresult.data}' 2>/dev/null || true
-          echo
+            "${API2}" 2>/dev/null || true)"
+          printf '%s' "${CRON}" | jq -c '.cpanelresult.data[]? | select(.command | test("parqi-diag")) | {linekey, command}' 2>/dev/null || true
 
-          echo "== aguardar output (get_file_content) =="
-          GOT=""
-          for i in $(seq 1 14); do
-            sleep 10
-            RESP="$(curl -sS -H "${AUTH}" \
-              --data-urlencode "dir=${HOME_DIR}/" \
-              --data-urlencode "file=${OUT}" \
-              "${API}/Fileman/get_file_content" 2>/dev/null || true)"
-            CONTENT="$(printf '%s' "${RESP}" | jq -r '.data.content // empty' 2>/dev/null || true)"
-            if [ -n "${CONTENT}" ]; then
-              echo "-- output --"
-              printf '%s\n' "${CONTENT}"
-              GOT=1
-              break
-            fi
-            echo "tentativa ${i}: sem output"
+          for lk in $(printf '%s' "${CRON}" | jq -r '.cpanelresult.data[]? | select(.command | test("parqi-diag")) | (.linekey // empty)' 2>/dev/null); do
+            echo "-- delete cron linekey=${lk}"
+            curl -sS -H "${AUTH}" -X POST \
+              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+              --data-urlencode "cpanel_jsonapi_module=Cron" \
+              --data-urlencode "cpanel_jsonapi_func=delete_line" \
+              --data-urlencode "cpanel_jsonapi_apiversion=2" \
+              --data-urlencode "linekey=${lk}" \
+              "${API2}" 2>/dev/null | jq -c '.cpanelresult | {data, error}' 2>/dev/null || true
+            echo
           done
-          [ -n "${GOT}" ] || echo "SEM OUTPUT"
 
-          echo "== API2 Cron/listcron (para apagar a linha) =="
+          echo "== estado apos remover cron =="
           curl -sS -H "${AUTH}" -X POST \
             --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
             --data-urlencode "cpanel_jsonapi_module=Cron" \
             --data-urlencode "cpanel_jsonapi_func=listcron" \
             --data-urlencode "cpanel_jsonapi_apiversion=2" \
             "${API2}" 2>/dev/null \
-            | jq -c '.cpanelresult.data[]? | select(.command | contains("parqi-diag")) | {gid, line, command}' 2>/dev/null || true
-          echo "(se a linha existir, apaga-la no cPanel em Cron Jobs ou correr de novo com delete)"
+            | jq -c '[.cpanelresult.data[]? | select(.command | test("parqi-diag"))] | length' 2>/dev/null || true
+          echo
 
-          rm -f "${TMP}"
+          # Neutralizar residuais: sobrescrever com vazio (nao ha delete nesta versao).
+          : > /tmp/empty.txt
+          neutralize() {
+            local dir="$1" file="$2"
+            curl -sS -o /dev/null -w "neutralize ${dir}/${file} -> %{http_code}\n" -H "${AUTH}" \
+              -F "dir=${dir}" -F "overwrite=1" \
+              -F "file-1=@/tmp/empty.txt;filename=${file}" \
+              "${API}/Fileman/upload_files" 2>/dev/null || true
+          }
+
+          echo "== neutralizar residuais =="
+          neutralize "${HOME_DIR}/public_html" "parqi-diag-62a7441f5a91ac0189ea61a467068b6e.php"
+          neutralize "${HOME_DIR}/public_html" "parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php"
+          neutralize "${HOME_DIR}/public_html" "parqi-diag-d094aef382d85cbf0a53b9b411506bbf.php"
+          neutralize "${HOME_DIR}/public_html" "parqi-diag-783258315b3b0ea6f08a10e5490f8d8d.php"
+          neutralize "${HOME_DIR}/domains/wearemateria.com/public_html" "parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php"
+          neutralize "${HOME_DIR}/domains/wearemateria.com/public_html" "parqi-diag-783258315b3b0ea6f08a10e5490f8d8d.php"
+          neutralize "${HOME_DIR}/domains/cesar.wearemateria.com/public_html" "parqi-diag-aca4b8931e4fe156bd8ff1f8be9a0a22.php"
+          neutralize "${HOME_DIR}/domains/cesar.wearemateria.com/public_html" "parqi-diag-783258315b3b0ea6f08a10e5490f8d8d.php"
+          neutralize "${HOME_DIR}" "parqi-diag-5e1c0dbd574c5f2776c2997354671240.sh"
+          neutralize "${HOME_DIR}" "parqi-diag-0aaa5adf4029761e089464b96dde5eba.sh"
+          echo
+
+          echo "== listar home (confirmar 0 bytes) =="
+          curl -sS -H "${AUTH}" --data-urlencode "dir=${HOME_DIR}/" "${API}/Fileman/list_files" 2>/dev/null \
+            | jq -r '.data[]? | "\(.type)\t\(.file)\t\(.size)"' 2>/dev/null || true
+          echo
+
+          echo "== resumo do .env da API (sem segredos) =="
+          RESP="$(curl -sS -H "${AUTH}" \
+            --data-urlencode "dir=${DEPLOY_PATH}/" \
+            --data-urlencode "file=.env" \
+            "${API}/Fileman/get_file_content" 2>/dev/null || true)"
+          CONTENT="$(printf '%s' "${RESP}" | jq -r '.data.content // empty' 2>/dev/null || true)"
+          if [ -z "${CONTENT}" ]; then
+            echo "sem .env em ${DEPLOY_PATH} (status: $(printf '%s' "${RESP}" | jq -r '.status // "?"' 2>/dev/null))"
+          else
+            printf '%s\n' "${CONTENT}" | awk '
+              /^[[:space:]]*#/ { next }
+              /^[[:space:]]*$/ { next }
+              {
+                split($0, kv, "=")
+                k = kv[1]; v = substr($0, length(k) + 2)
+                if (k == "DATABASE_URL") {
+                  # so esquema, host, porta e base - nunca credenciais
+                  url = v
+                  sub(/^[a-z+]+:\/\//, "", url)
+                  sub(/^[^@]*@/, "", url)
+                  printf "%s -> %s\n", k, url
+                } else if (k ~ /^(DATABASE_HOST|DATABASE_PORT|DATABASE_NAME|DATABASE_USER|NODE_ENV|PORT|IP_SERVER|FRONT_URL|PGSSLMODE|DATABASE_SSL)$/) {
+                  printf "%s -> %s\n", k, v
+                } else if (k ~ /(SECRET|PASSWORD|KEY|TOKEN|PASS)/) {
+                  printf "%s -> <%d chars>\n", k, length(v)
+                } else {
+                  printf "%s -> <set:%d>\n", k, length(v)
+                }
+              }' || true
+            echo
+            echo "-- chaves presentes --"
+            printf '%s\n' "${CONTENT}" | grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' | tr -d '=' | sort | tr '\n' ' '
+            echo
+          fi
+          rm -f /tmp/empty.txt
