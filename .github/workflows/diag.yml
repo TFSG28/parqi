@@ -14,71 +14,54 @@ on:
 
 jobs:
   diag:
-    name: Localizar app e config real
+    name: Remover linha de cron temporaria
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
-      - name: Leitura
+      - name: Remover cron
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
           CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
-          DEPLOY_PATH: ${{ secrets.BACKEND_DEPLOY_PATH || secrets.CPANEL_DEPLOY_PATH }}
         run: |
           set -uo pipefail
 
-          API="https://${CPANEL_HOST}:2083/execute"
+          API2="https://${CPANEL_HOST}:2083/json-api/cpanel"
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
-          HOME_DIR="/home/${CPANEL_USER}"
 
-          show() {
-            echo "== ${1} =="
-            curl -sS -H "${AUTH}" --data-urlencode "dir=$1" "${API}/Fileman/list_files" 2>/dev/null \
-              | jq -r 'if .status == 1 then (.data[]? | "\(.type)\t\(.file)\t\(.size // "")") else "ERRO: \((.errors // []) | join("; "))" end' 2>/dev/null || true
-            echo
+          api2() {
+            local func="$1"; shift
+            curl -sS -H "${AUTH}" -X POST \
+              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
+              --data-urlencode "cpanel_jsonapi_module=Cron" \
+              --data-urlencode "cpanel_jsonapi_func=${func}" \
+              --data-urlencode "cpanel_jsonapi_apiversion=2" \
+              "$@" \
+              "${API2}" 2>/dev/null || true
           }
 
-          show "${HOME_DIR}/"
-          show "${DEPLOY_PATH}/"
-          show "${HOME_DIR}/.env.d/"
-          show "${HOME_DIR}/logs/"
+          echo "== linhas atuais =="
+          LIST="$(api2 listcron)"
+          printf '%s' "${LIST}" | jq -c '.cpanelresult.data[]? | {linekey, command}' 2>/dev/null || true
+          echo
 
-          redacted_env() {
-            local dir="$1"
-            local resp content
-            resp="$(curl -sS -H "${AUTH}" \
-              --data-urlencode "dir=${dir}/" \
-              --data-urlencode "file=.env" \
-              "${API}/Fileman/get_file_content" 2>/dev/null || true)"
-            content="$(printf '%s' "${resp}" | jq -r '.data.content // empty' 2>/dev/null || true)"
-            if [ -z "${content}" ]; then
-              echo "${dir}/.env -> nao encontrado (status $(printf '%s' "${resp}" | jq -r '.status // "?"' 2>/dev/null))"
-              return 1
-            fi
-            echo "${dir}/.env -> encontrado"
-            printf '%s\n' "${content}" | awk '
-              /^[[:space:]]*#/ { next }
-              /^[[:space:]]*$/ { next }
-              {
-                split($0, kv, "="); k = kv[1]; v = substr($0, length(k) + 2)
-                if (k == "DATABASE_URL") {
-                  url = v; sub(/^[a-z+]+:\/\//, "", url); sub(/^[^@]*@/, "", url)
-                  printf "  %s -> %s\n", k, url
-                } else if (k ~ /^(DATABASE_HOST|DATABASE_PORT|DATABASE_NAME|DATABASE_USER|NODE_ENV|PORT|IP_SERVER|FRONT_URL|PGSSLMODE|DATABASE_SSL|HOST)$/) {
-                  printf "  %s -> %s\n", k, v
-                } else if (k ~ /(SECRET|PASSWORD|KEY|TOKEN|PASS)/) {
-                  printf "  %s -> <%d chars>\n", k, length(v)
-                } else {
-                  printf "  %s -> <set:%d>\n", k, length(v)
-                }
-              }'
-            echo
-            return 0
-          }
+          KEYS="$(printf '%s' "${LIST}" | jq -r '.cpanelresult.data[]? | select(.command | test("parqi")) | (.linekey // empty)' 2>/dev/null)"
+          if [ -z "${KEYS}" ]; then
+            echo "sem linhas parqi - nada a fazer"
+            exit 0
+          fi
 
-          echo "== procurar .env =="
-          for d in "${DEPLOY_PATH}" "${HOME_DIR}" "${HOME_DIR}/backend" "${HOME_DIR}/api" "${HOME_DIR}/app"; do
-            redacted_env "${d}" && FOUND=1 && break
+          for k in ${KEYS}; do
+            for f in delete_line del_line remove_line delete deletejob remove; do
+              R="$(api2 "${f}" --data-urlencode "linekey=${k}")"
+              echo "-- ${f} ${k}: $(printf '%s' "${R}" | jq -c '.cpanelresult | {data, error}' 2>/dev/null)"
+              if printf '%s' "${R}" | jq -e '.cpanelresult.error == null or (.cpanelresult.error | length == 0)' >/dev/null 2>&1; then
+                echo "   -> aceite"
+              fi
+            done
           done
-          [ "${FOUND:-}" = 1 ] || echo "nenhum .env encontrado nos caminhos testados"
+          echo
+
+          echo "== linhas depois =="
+          api2 listcron | jq -c '.cpanelresult.data[]? | {linekey, command}' 2>/dev/null || true
