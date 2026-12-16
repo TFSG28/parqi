@@ -14,12 +14,12 @@ on:
 
 jobs:
   diag:
-    name: Apagar ultimo residual e cron
+    name: Verificacao final de residuos
     runs-on: ubuntu-latest
     environment: ${{ inputs.env }}
-    timeout-minutes: 8
+    timeout-minutes: 4
     steps:
-      - name: Fechar limpeza
+      - name: Listar
         env:
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
@@ -31,75 +31,31 @@ jobs:
           AUTH="Authorization: cpanel ${CPANEL_USER}:${CPANEL_API_TOKEN}"
           REAL_HOME="/home2/${CPANEL_USER}"
 
-          KEY="$(openssl rand -hex 16)"
-          SCRIPT="zzclean-${KEY}.sh"
-          TMP="/tmp/${SCRIPT}"
-
-          listcron() {
-            curl -sS -H "${AUTH}" -X POST \
-              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
-              --data-urlencode "cpanel_jsonapi_module=Cron" \
-              --data-urlencode "cpanel_jsonapi_func=listcron" \
-              --data-urlencode "cpanel_jsonapi_apiversion=2" "${API2}"
-          }
-          leftovers() {
-            local dir="$1"
-            curl -sS -H "${AUTH}" --data-urlencode "dir=${dir}/" \
-              --data-urlencode "include_hidden=1" \
-              "${API}/Fileman/list_files" \
-              | jq -r '.data[]? | select((.file // "") | test("parqi|zzclean")) | .file'
-          }
-
-          cat > "${TMP}" <<SH
-          #!/usr/bin/env bash
-          for base in "${REAL_HOME}" "/home/${CPANEL_USER}"; do
-            rm -f "\${base}"/parqi-* "\${base}"/zzclean-* 2>/dev/null
-            rm -f "\${base}"/public_html/parqi-* 2>/dev/null
-            for d in "\${base}"/domains/*/public_html; do
-              [ -d "\$d" ] && rm -f "\$d"/parqi-* 2>/dev/null
-            done
-          done
-          rm -f "\$0"
-          SH
-
-          echo "== upload =="
-          curl -sS -H "${AUTH}" -F "dir=${REAL_HOME}/" -F "overwrite=1" \
-            -F "file-1=@${TMP};filename=${SCRIPT}" \
-            "${API}/Fileman/upload_files" | head -c 200
+          echo "== home: todos os nomes =="
+          curl -sS -H "${AUTH}" --data-urlencode "dir=${REAL_HOME}/" \
+            "${API}/Fileman/list_files" \
+            | jq -r '(.data // [])[] | .file' | sort | tr '\n' ' '
           echo
-
+          echo "== matches parqi/zzclean (home) =="
+          curl -sS -H "${AUTH}" --data-urlencode "dir=${REAL_HOME}/" \
+            "${API}/Fileman/list_files" \
+            | jq -r '(.data // [])[] | .file' | grep -Ei 'parqi|zzclean' || echo "(nenhum)"
+          echo "== matches parqi/zzclean (public_html) =="
+          curl -sS -H "${AUTH}" --data-urlencode "dir=${REAL_HOME}/public_html/" \
+            "${API}/Fileman/list_files" \
+            | jq -r '(.data // [])[] | .file' | grep -Ei 'parqi|zzclean' || echo "(nenhum)"
+          echo "== matches parqi/zzclean (domains/*/public_html) =="
+          for d in $(curl -sS -H "${AUTH}" --data-urlencode "dir=${REAL_HOME}/domains/" \
+              "${API}/Fileman/list_files" | jq -r '(.data // [])[] | select(.type == "dir") | .file'); do
+            echo "-- ${d}"
+            curl -sS -H "${AUTH}" --data-urlencode "dir=${REAL_HOME}/domains/${d}/public_html/" \
+              "${API}/Fileman/list_files" \
+              | jq -r '(.data // [])[] | .file' | grep -Ei 'parqi|zzclean' || echo "   (nenhum)"
+          done
           echo "== cron =="
           curl -sS -H "${AUTH}" -X POST \
             --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
             --data-urlencode "cpanel_jsonapi_module=Cron" \
-            --data-urlencode "cpanel_jsonapi_func=add_line" \
-            --data-urlencode "cpanel_jsonapi_apiversion=2" \
-            --data-urlencode "minute=*" --data-urlencode "hour=*" \
-            --data-urlencode "day=*" --data-urlencode "month=*" --data-urlencode "weekday=*" \
-            --data-urlencode "command=bash ${REAL_HOME}/${SCRIPT} >/dev/null 2>&1" \
-            "${API2}" | head -c 200
-          echo
-
-          echo "== aguardar remocao =="
-          for i in $(seq 1 18); do
-            sleep 10
-            LEFT="$(leftovers "${REAL_HOME}" | tr '\n' ' ')"
-            echo "tentativa ${i}: ${LEFT:-<limpo>}"
-            [ -z "${LEFT// }" ] && break
-          done
-
-          echo "== remover cron =="
-          for k in $(listcron | jq -r --arg key "${KEY}" '.cpanelresult.data[]? | select((.command // "") | contains($key)) | .linekey'); do
-            curl -sS -H "${AUTH}" -X POST \
-              --data-urlencode "cpanel_jsonapi_user=${CPANEL_USER}" \
-              --data-urlencode "cpanel_jsonapi_module=Cron" \
-              --data-urlencode "cpanel_jsonapi_func=remove_line" \
-              --data-urlencode "cpanel_jsonapi_apiversion=2" \
-              --data-urlencode "linekey=${k}" "${API2}" | head -c 160
-            echo
-          done
-
-          echo "== estado final =="
-          echo "cron parqi/zzclean: $(listcron | jq '[.cpanelresult.data[]? | select((.command // "") | test("parqi|zzclean"))] | length')"
-          echo "ficheiros: $(leftovers "${REAL_HOME}" | tr '\n' ' ')"
-          rm -f "${TMP}"
+            --data-urlencode "cpanel_jsonapi_func=listcron" \
+            --data-urlencode "cpanel_jsonapi_apiversion=2" "${API2}" \
+            | jq -r '[.cpanelresult.data[]? | select((.command // "") | test("parqi|zzclean"))] | length'
